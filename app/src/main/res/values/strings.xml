@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Sổ Thu Chi</string>
+    <string name="notification_service_label">Sổ Thu Chi - Đọc biến động số dư</string>
+    <string name="widget_description">Hiển thị hạn mức chi tiêu an toàn hôm nay và nút ghi nhanh</string>
+    <string name="shortcut_add_short">Ghi chi tiêu</string>
+    <string name="shortcut_add_long">Thêm khoản thu chi nhanh</string>
+    <string name="shortcut_scan_short">Quét hóa đơn</string>
+    <string name="shortcut_scan_long">Quét hóa đơn bằng AI</string>
+</resources>

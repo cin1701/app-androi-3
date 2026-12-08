@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Personal cash, bank, e-wallet, or credit account synced per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "localId": { "type": "integer", "description": "Local Room primary key ID." },
+        "name": { "type": "string", "description": "Display name of the wallet." },
+        "type": { "type": "string", "enum": ["CASH", "BANK", "E_WALLET", "CREDIT"] },
+        "balance": { "type": "integer", "description": "Current balance in VND." },
+        "initialBalance": { "type": "integer", "description": "Starting balance in VND." },
+        "linkedPackageName": { "type": "string", "description": "Optional Android bank app package name." },
+        "accountSuffix": { "type": "string", "description": "Optional last 4 digits of bank account." },
+        "iconName": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "localId", "name", "type", "balance", "initialBalance", "iconName", "colorHex", "archived", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Income or expense category synced per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME"] },
+        "iconName": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "localId", "name", "type", "iconName", "colorHex", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Personal expense, income, or wallet transfer record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "amount": { "type": "integer" },
+        "type": { "type": "string", "enum": ["EXPENSE", "INCOME", "TRANSFER"] },
+        "walletLocalId": { "type": "integer" },
+        "toWalletLocalId": { "type": "integer" },
+        "categoryLocalId": { "type": "integer" },
+        "note": { "type": "string" },
+        "transactionDate": { "type": "integer", "description": "Epoch millis of transaction time." },
+        "source": { "type": "string", "enum": ["MANUAL", "NOTIFICATION", "AI_TEXT", "AI_RECEIPT"] },
+        "rawNotificationHash": { "type": "string" },
+        "status": { "type": "string", "enum": ["CONFIRMED", "PENDING_CATEGORY"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "localId", "amount", "type", "walletLocalId", "note", "transactionDate", "source", "status", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly total or per-category spending limit.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "categoryLocalId": { "type": "integer" },
+        "amountLimit": { "type": "integer" },
+        "monthYear": { "type": "string" },
+        "alertPercent": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "localId", "amountLimit", "monthYear", "alertPercent", "createdAt", "updatedAt"]
+    },
+    "AutoRule": {
+      "title": "AutoRule",
+      "description": "Keyword-to-category auto-categorization rule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "keyword": { "type": "string" },
+        "categoryLocalId": { "type": "integer" },
+        "priority": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "localId", "keyword", "categoryLocalId", "priority", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/wallets/{walletId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User-owned wallets."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "User-owned income and expense categories."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-owned transactions."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "User-owned monthly budgets."
+    },
+    "/users/{userId}/autoRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutoRule" },
+      "description": "User-owned keyword categorization rules."
+    }
+  }
+}

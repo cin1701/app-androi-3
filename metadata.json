@@ -1,0 +1,6 @@
+{
+  "name": "Sổ Thu Chi",
+  "description": "Ứng dụng sổ thu chi cá nhân offline-first với tự động đọc biến động số dư ngân hàng, quản lý đa ví, ngân sách, biểu đồ và trợ lý AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

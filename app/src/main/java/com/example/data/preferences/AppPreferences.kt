@@ -1,0 +1,58 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "so_thu_chi_prefs")
+
+class AppPreferences(private val context: Context) {
+    companion object {
+        private val KEY_HIDE_BALANCES = booleanPreferencesKey("hide_balances")
+        private val KEY_DAILY_SAFE_LIMIT = longPreferencesKey("daily_safe_limit")
+        private val KEY_DAILY_BUDGET_REMAINING = longPreferencesKey("daily_budget_remaining")
+        private val KEY_HAS_MONTHLY_BUDGET = booleanPreferencesKey("has_monthly_budget")
+        private val KEY_LAST_AI_INSIGHT = stringPreferencesKey("last_ai_insight")
+
+        private const val WIDGET_PREFS = "widget_snapshot_prefs"
+        private const val WIDGET_DAILY_LIMIT = "widget_daily_limit"
+        private const val WIDGET_MONTH_SPENT = "widget_month_spent"
+        private const val WIDGET_HAS_BUDGET = "widget_has_budget"
+    }
+
+    val hideBalances: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_BALANCES] ?: false }
+    val lastAiInsight: Flow<String> = context.dataStore.data.map { it[KEY_LAST_AI_INSIGHT] ?: "" }
+
+    suspend fun setHideBalances(hide: Boolean) {
+        context.dataStore.edit { it[KEY_HIDE_BALANCES] = hide }
+    }
+
+    suspend fun setLastAiInsight(insight: String) {
+        context.dataStore.edit { it[KEY_LAST_AI_INSIGHT] = insight }
+    }
+
+    fun saveWidgetSnapshot(dailyLimit: Long, monthSpent: Long, hasBudget: Boolean) {
+        context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(WIDGET_DAILY_LIMIT, dailyLimit)
+            .putLong(WIDGET_MONTH_SPENT, monthSpent)
+            .putBoolean(WIDGET_HAS_BUDGET, hasBudget)
+            .apply()
+    }
+
+    fun readWidgetSnapshot(): Triple<Long, Long, Boolean> {
+        val prefs = context.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+        return Triple(
+            prefs.getLong(WIDGET_DAILY_LIMIT, 0L),
+            prefs.getLong(WIDGET_MONTH_SPENT, 0L),
+            prefs.getBoolean(WIDGET_HAS_BUDGET, false)
+        )
+    }
+}
