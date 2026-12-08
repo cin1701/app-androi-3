@@ -63,6 +63,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -74,6 +75,7 @@ import com.example.data.remote.FirestoreSyncRepository
 import com.example.service.BankNotificationService
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.authStateFlow
+import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
 import com.example.ui.components.AddTransactionBottomSheet
 import com.example.ui.screens.HomeScreen
@@ -108,31 +110,46 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             SoThuChiTheme {
+                val context = LocalContext.current
+                val app = context.applicationContext as Application
+                val appPrefs = remember(app) { AppPreferences(app) }
+                var skippedSignIn by remember { mutableStateOf(appPrefs.isSignInSkipped()) }
+
                 val authUser by Firebase.auth.authStateFlow()
                     .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
                 val currentUser = authUser
 
-                if (currentUser == null) {
-                    AuthScreen(onAuthSuccess = {})
+                if (currentUser == null && !skippedSignIn) {
+                    AuthScreen(
+                        onAuthSuccess = {
+                            appPrefs.setSignInSkipped(false)
+                            skippedSignIn = false
+                        },
+                        onSkipSignIn = {
+                            appPrefs.setSignInSkipped(true)
+                            skippedSignIn = true
+                        }
+                    )
                 } else {
-                    key(currentUser.uid) {
-                        val context = LocalContext.current
-                        val app = context.applicationContext as Application
+                    val sessionKey = currentUser?.uid ?: "local_guest"
+                    key(sessionKey) {
                         val viewModel: MainViewModel = viewModel(
-                            key = currentUser.uid,
+                            key = sessionKey,
                             factory = viewModelFactory {
                                 initializer {
                                     val db = AppDatabase.getInstance(app)
-                                    val databaseId = app.getString(R.string.firestore_database_id)
-                                    val firestoreRepo = FirestoreSyncRepository(
-                                        FirebaseFirestore.getInstance(databaseId)
-                                    )
+                                    val firestoreRepo = if (currentUser != null) {
+                                        val databaseId = app.getString(R.string.firestore_database_id)
+                                        FirestoreSyncRepository(
+                                            FirebaseFirestore.getInstance(databaseId)
+                                        )
+                                    } else null
                                     MainViewModel(
                                         db = db,
-                                        prefs = AppPreferences(app),
+                                        prefs = appPrefs,
                                         widgetUpdater = { DailyLimitWidgetProvider.updateAllWidgets(app) },
                                         firestoreRepo = firestoreRepo,
-                                        currentUserId = currentUser.uid
+                                        currentUserId = currentUser?.uid
                                     )
                                 }
                             }
@@ -144,10 +161,19 @@ class MainActivity : ComponentActivity() {
                         SoThuChiApp(
                             viewModel = viewModel,
                             uiState = uiState,
-                            userEmail = currentUser.email,
+                            isSignedIn = currentUser != null,
+                            userEmail = currentUser?.email,
                             snackbarMessage = snackbarMessage,
                             launchAction = launchAction,
-                            onConsumeLaunchAction = { launchActionState.value = null }
+                            onConsumeLaunchAction = { launchActionState.value = null },
+                            onSignedInFromSettings = {
+                                appPrefs.setSignInSkipped(false)
+                                skippedSignIn = false
+                            },
+                            onSignedOut = {
+                                appPrefs.setSignInSkipped(false)
+                                skippedSignIn = false
+                            }
                         )
                     }
                 }
@@ -166,16 +192,21 @@ class MainActivity : ComponentActivity() {
 private fun SoThuChiApp(
     viewModel: MainViewModel,
     uiState: com.example.ui.viewmodel.MainUiState,
+    isSignedIn: Boolean,
     userEmail: String?,
     snackbarMessage: String?,
     launchAction: String?,
-    onConsumeLaunchAction: () -> Unit
+    onConsumeLaunchAction: () -> Unit,
+    onSignedInFromSettings: () -> Unit,
+    onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    var isSigningInInSettings by remember { mutableStateOf(false) }
+    var settingsSignInError by remember { mutableStateOf<String?>(null) }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
@@ -413,12 +444,39 @@ private fun SoThuChiApp(
 
                     MainTab.WALLETS -> WalletsAndSettingsScreen(
                         uiState = uiState,
+                        isSignedIn = isSignedIn,
                         userEmail = userEmail,
+                        isSigningIn = isSigningInInSettings,
+                        signInError = settingsSignInError,
                         isNotificationAccessEnabled = notifAccessEnabled,
                         showBudgetDialogExternal = showBudgetDialogInSettings,
                         onDismissBudgetDialogExternal = { showBudgetDialogInSettings = false },
+                        onSignInWithGoogle = {
+                            settingsSignInError = null
+                            isSigningInInSettings = true
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    isSigningInInSettings = false
+                                    onSignedInFromSettings()
+                                },
+                                onAuthError = { msg ->
+                                    isSigningInInSettings = false
+                                    settingsSignInError = msg
+                                },
+                                scope = lifecycleOwner.lifecycleScope,
+                                onAuthCancelled = {
+                                    isSigningInInSettings = false
+                                }
+                            )
+                        },
                         onSyncNow = { viewModel.syncNow(showSuccessToast = true) },
-                        onSignOut = { signOut(credentialManager, scope) },
+                        onSignOut = {
+                            signOut(credentialManager, lifecycleOwner.lifecycleScope) {
+                                onSignedOut()
+                            }
+                        },
                         onSaveWallet = { viewModel.saveWallet(it) },
                         onArchiveWallet = { viewModel.archiveWallet(it) },
                         onSaveBudget = { catId, amount -> viewModel.saveBudget(catId, amount) },

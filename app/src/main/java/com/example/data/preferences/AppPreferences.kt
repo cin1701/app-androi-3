@@ -25,6 +25,9 @@ class AppPreferences(private val context: Context) {
         private const val WIDGET_DAILY_LIMIT = "widget_daily_limit"
         private const val WIDGET_MONTH_SPENT = "widget_month_spent"
         private const val WIDGET_HAS_BUDGET = "widget_has_budget"
+
+        private const val AUTH_PREFS = "auth_ui_prefs"
+        private const val KEY_SIGN_IN_SKIPPED = "sign_in_skipped"
     }
 
     val hideBalances: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_BALANCES] ?: false }
@@ -36,6 +39,18 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setLastAiInsight(insight: String) {
         context.dataStore.edit { it[KEY_LAST_AI_INSIGHT] = insight }
+    }
+
+    fun isSignInSkipped(): Boolean {
+        return context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SIGN_IN_SKIPPED, false)
+    }
+
+    fun setSignInSkipped(skipped: Boolean) {
+        context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SIGN_IN_SKIPPED, skipped)
+            .apply()
     }
 
     fun saveWidgetSnapshot(dailyLimit: Long, monthSpent: Long, hasBudget: Boolean) {

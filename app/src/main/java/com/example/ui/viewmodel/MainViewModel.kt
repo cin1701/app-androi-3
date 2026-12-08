@@ -106,8 +106,8 @@ class MainViewModel(
     private val db: AppDatabase,
     private val prefs: AppPreferences,
     private val widgetUpdater: () -> Unit,
-    private val firestoreRepo: FirestoreSyncRepository,
-    private val currentUserId: String
+    private val firestoreRepo: FirestoreSyncRepository?,
+    private val currentUserId: String?
 ) : ViewModel() {
     private val repo = ExpenseRepository(db)
     private val aiRepo = AiFinanceRepository()
@@ -123,13 +123,15 @@ class MainViewModel(
     val messageFlow: StateFlow<String?> = snackbarMessage
 
     init {
-        syncNow(showSuccessToast = false)
-        observeCloudTransactions()
+        if (firestoreRepo != null && currentUserId != null) {
+            syncNow(showSuccessToast = false)
+            observeCloudTransactions(firestoreRepo, currentUserId)
+        }
     }
 
-    private fun observeCloudTransactions() {
+    private fun observeCloudTransactions(repoRemote: FirestoreSyncRepository, userId: String) {
         viewModelScope.launch {
-            firestoreRepo.observeRemoteTransactions(currentUserId)
+            repoRemote.observeRemoteTransactions(userId)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -152,9 +154,11 @@ class MainViewModel(
     }
 
     fun syncNow(showSuccessToast: Boolean = true) {
+        val remote = firestoreRepo ?: return
+        if (currentUserId == null) return
         viewModelScope.launch {
             cloudSyncState.value = CloudSyncState.Syncing
-            firestoreRepo.bidirectionalSync(db)
+            remote.bidirectionalSync(db)
                 .onSuccess { count ->
                     cloudSyncState.value = CloudSyncState.Synced(
                         uploadedCount = count,
@@ -353,9 +357,10 @@ class MainViewModel(
     }
 
     private suspend fun syncWalletsById(vararg walletIds: Long?) {
+        val remote = firestoreRepo ?: return
         walletIds.filterNotNull().distinct().forEach { id ->
             db.walletDao().getWalletById(id)?.let { wallet ->
-                firestoreRepo.upsertWallet(wallet)
+                remote.upsertWallet(wallet)
             }
         }
     }
@@ -418,8 +423,8 @@ class MainViewModel(
                 entity
             }
             receiptPrefill.value = null
-            firestoreRepo.upsertTransaction(finalEntity)
-                .onFailure { snackbarMessage.value = "Đã lưu máy, lỗi đồng bộ cloud: ${it.localizedMessage ?: "Thử lại"}" }
+            firestoreRepo?.upsertTransaction(finalEntity)
+                ?.onFailure { snackbarMessage.value = "Đã lưu máy, lỗi đồng bộ cloud: ${it.localizedMessage ?: "Thử lại"}" }
             syncWalletsById(finalEntity.walletId, finalEntity.toWalletId)
         }
     }
@@ -430,8 +435,8 @@ class MainViewModel(
             lastDeletedTransaction = deleted
             if (deleted != null) {
                 snackbarMessage.value = "Đã xóa giao dịch"
-                firestoreRepo.deleteTransaction(txId)
-                    .onFailure { snackbarMessage.value = "Đã xóa trên máy, lỗi đồng bộ cloud" }
+                firestoreRepo?.deleteTransaction(txId)
+                    ?.onFailure { snackbarMessage.value = "Đã xóa trên máy, lỗi đồng bộ cloud" }
                 syncWalletsById(deleted.walletId, deleted.toWalletId)
             }
         }
@@ -444,7 +449,7 @@ class MainViewModel(
             val restored = deleted.copy(id = newId)
             lastDeletedTransaction = null
             snackbarMessage.value = "Đã khôi phục giao dịch"
-            firestoreRepo.upsertTransaction(restored)
+            firestoreRepo?.upsertTransaction(restored)
             syncWalletsById(restored.walletId, restored.toWalletId)
         }
     }
@@ -454,7 +459,7 @@ class MainViewModel(
             repo.assignCategoryAndConfirm(transactionId, categoryId)
             snackbarMessage.value = "Đã phân loại giao dịch"
             db.transactionDao().getById(transactionId)?.let { updated ->
-                firestoreRepo.upsertTransaction(updated)
+                firestoreRepo?.upsertTransaction(updated)
             }
         }
     }
@@ -509,7 +514,7 @@ class MainViewModel(
                         status = TransactionStatus.CONFIRMED.name
                     )
                     val newId = repo.insertTransaction(entity)
-                    firestoreRepo.upsertTransaction(entity.copy(id = newId))
+                    firestoreRepo?.upsertTransaction(entity.copy(id = newId))
                     affectedWalletIds.add(sourceWallet.id)
                     targetWallet?.id?.let { affectedWalletIds.add(it) }
                     count++
@@ -611,7 +616,7 @@ class MainViewModel(
                     status = if (matchedCat != null) TransactionStatus.CONFIRMED.name else TransactionStatus.PENDING_CATEGORY.name
                 )
                 val newId = repo.insertTransaction(entity)
-                firestoreRepo.upsertTransaction(entity.copy(id = newId))
+                firestoreRepo?.upsertTransaction(entity.copy(id = newId))
                 syncWalletsById(wallet.id)
                 snackbarMessage.value = "AI đã khôi phục giao dịch ${Formatters.formatVnd(parsed.amount)}"
             } catch (e: CancellationException) {
@@ -627,8 +632,8 @@ class MainViewModel(
             val savedId = repo.saveWallet(wallet)
             val finalWallet = if (wallet.id == 0L) wallet.copy(id = savedId) else wallet
             snackbarMessage.value = "Đã lưu ví ${finalWallet.name}"
-            firestoreRepo.upsertWallet(finalWallet)
-                .onFailure { snackbarMessage.value = "Đã lưu ví trên máy, lỗi đồng bộ cloud" }
+            firestoreRepo?.upsertWallet(finalWallet)
+                ?.onFailure { snackbarMessage.value = "Đã lưu ví trên máy, lỗi đồng bộ cloud" }
         }
     }
 
@@ -636,7 +641,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.archiveOrDeleteWallet(wallet)
             snackbarMessage.value = "Đã ẩn ví ${wallet.name}"
-            firestoreRepo.upsertWallet(wallet.copy(isArchived = true))
+            firestoreRepo?.upsertWallet(wallet.copy(isArchived = true))
         }
     }
 
@@ -654,8 +659,8 @@ class MainViewModel(
             val savedId = repo.saveBudget(budget)
             val finalBudget = if (budget.id == 0L) budget.copy(id = savedId) else budget
             snackbarMessage.value = "Đã lưu ngân sách"
-            firestoreRepo.upsertBudget(finalBudget)
-                .onFailure { snackbarMessage.value = "Đã lưu ngân sách trên máy, lỗi đồng bộ cloud" }
+            firestoreRepo?.upsertBudget(finalBudget)
+                ?.onFailure { snackbarMessage.value = "Đã lưu ngân sách trên máy, lỗi đồng bộ cloud" }
         }
     }
 
@@ -663,7 +668,7 @@ class MainViewModel(
         viewModelScope.launch {
             repo.deleteBudget(id)
             snackbarMessage.value = "Đã xóa ngân sách"
-            firestoreRepo.deleteBudget(id)
+            firestoreRepo?.deleteBudget(id)
         }
     }
 
@@ -677,14 +682,14 @@ class MainViewModel(
             )
             val savedId = repo.saveAutoRule(rule)
             snackbarMessage.value = "Đã thêm quy tắc \"$keyword\""
-            firestoreRepo.upsertAutoRule(rule.copy(id = savedId))
+            firestoreRepo?.upsertAutoRule(rule.copy(id = savedId))
         }
     }
 
     fun deleteAutoRule(id: Long) {
         viewModelScope.launch {
             repo.deleteAutoRule(id)
-            firestoreRepo.deleteAutoRule(id)
+            firestoreRepo?.deleteAutoRule(id)
         }
     }
 
@@ -701,8 +706,12 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 repo.importFromJson(json)
-                snackbarMessage.value = "Khôi phục dữ liệu thành công! Đang đồng bộ..."
-                syncNow(showSuccessToast = false)
+                if (firestoreRepo != null) {
+                    snackbarMessage.value = "Khôi phục dữ liệu thành công! Đang đồng bộ..."
+                    syncNow(showSuccessToast = false)
+                } else {
+                    snackbarMessage.value = "Khôi phục dữ liệu thành công!"
+                }
             } catch (e: Exception) {
                 snackbarMessage.value = "Lỗi khôi phục: ${e.localizedMessage ?: "File không hợp lệ"}"
             }
