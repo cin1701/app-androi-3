@@ -53,6 +53,8 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.example.R
+import com.example.ui.components.AmbientGlassBackground
+import com.example.ui.components.GlassCard
 import com.example.ui.theme.ExpenseCoral
 
 @Composable
@@ -84,21 +86,14 @@ fun AuthScreen(
         )
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
-            .safeDrawingPadding()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    AmbientGlassBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -129,13 +124,8 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FeatureRow(
@@ -228,6 +218,7 @@ fun AuthScreen(
                     style = MaterialTheme.typography.labelLarge
                 )
             }
+        }
         }
     }
 }

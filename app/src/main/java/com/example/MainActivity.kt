@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,31 +9,51 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -40,6 +61,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,10 +76,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -72,30 +101,50 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entity.TransactionWithDetails
 import com.example.data.preferences.AppPreferences
 import com.example.data.remote.FirestoreSyncRepository
+import com.example.data.remote.GoogleDriveBackupRepository
 import com.example.service.BankNotificationService
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.onGoogleSignInClicked
 import com.example.ui.auth.signOut
 import com.example.ui.components.AddTransactionBottomSheet
+import com.example.ui.components.AmbientGlassBackground
+import com.example.ui.components.GlassSurface
+import com.example.ui.components.glassContainerColor
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NotificationDebuggerScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.TransactionsScreen
 import com.example.ui.screens.WalletsAndSettingsScreen
 import com.example.ui.theme.SoThuChiTheme
+import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.MainViewModel
 import com.example.widget.DailyLimitWidgetProvider
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.io.File
 
 private enum class MainTab(val label: String, val icon: ImageVector, val testTag: String) {
     HOME("Tổng quan", Icons.Rounded.Home, "tab_home"),
-    TRANSACTIONS("Sổ giao dịch", Icons.Rounded.ReceiptLong, "tab_transactions"),
+    TRANSACTIONS("Giao dịch", Icons.Rounded.ReceiptLong, "tab_transactions"),
     STATS("Thống kê", Icons.Rounded.BarChart, "tab_stats"),
-    WALLETS("Ví & Cài đặt", Icons.Rounded.AccountBalanceWallet, "tab_wallets")
+    SETTINGS("Cài đặt", Icons.Rounded.Settings, "tab_settings")
+}
+
+private enum class PendingDriveAction {
+    BACKUP,
+    RESTORE_PREVIEW,
+    RESTORE_CONFIRM,
+    SYNC,
+    ENABLE_AUTO_SYNC
 }
 
 class MainActivity : ComponentActivity() {
@@ -188,6 +237,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SoThuChiApp(
     viewModel: MainViewModel,
@@ -210,12 +260,103 @@ private fun SoThuChiApp(
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showScanBillSheet by remember { mutableStateOf(false) }
+    var isScanningReceipt by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var editingTx by remember { mutableStateOf<TransactionWithDetails?>(null) }
     var showDebuggerScreen by rememberSaveable { mutableStateOf(false) }
     var showBudgetDialogInSettings by remember { mutableStateOf(false) }
 
     var notifAccessEnabled by remember {
         mutableStateOf(BankNotificationService.isNotificationAccessEnabled(context))
+    }
+    var pendingDriveAction by remember { mutableStateOf<PendingDriveAction?>(null) }
+
+    fun executeDriveAction(action: PendingDriveAction, accessToken: String) {
+        when (action) {
+            PendingDriveAction.BACKUP -> viewModel.backupToGoogleDrive(accessToken)
+            PendingDriveAction.RESTORE_PREVIEW -> viewModel.loadDriveRestorePreview(accessToken)
+            PendingDriveAction.RESTORE_CONFIRM -> viewModel.restoreFromGoogleDrive(accessToken)
+            PendingDriveAction.SYNC -> viewModel.syncWithGoogleDrive(accessToken)
+            PendingDriveAction.ENABLE_AUTO_SYNC -> {
+                viewModel.setAutoDriveSync(true)
+                viewModel.syncWithGoogleDrive(accessToken, silentIfUpToDate = true)
+            }
+        }
+    }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val action = pendingDriveAction
+        pendingDriveAction = null
+        if (result.resultCode == Activity.RESULT_OK && result.data != null && action != null) {
+            lifecycleOwner.lifecycleScope.launch {
+                try {
+                    val authResult = Identity.getAuthorizationClient(context)
+                        .getAuthorizationResultFromIntent(result.data)
+                    val token = authResult.accessToken
+                    if (!token.isNullOrBlank()) {
+                        executeDriveAction(action, token)
+                    } else {
+                        viewModel.setDriveError("Không nhận được quyền truy cập Google Drive.")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    viewModel.setDriveError(e.localizedMessage ?: "Xác thực Google Drive thất bại.")
+                }
+            }
+        } else {
+            viewModel.clearDriveWorkingIfNeeded()
+        }
+    }
+
+    fun requestDriveAuthorization(action: PendingDriveAction, silentOnly: Boolean = false) {
+        if (!silentOnly) {
+            viewModel.setDriveWorking("Đang kết nối Google Drive...")
+        }
+        lifecycleOwner.lifecycleScope.launch {
+            try {
+                val request = AuthorizationRequest.builder()
+                    .setRequestedScopes(listOf(Scope(GoogleDriveBackupRepository.DRIVE_APP_DATA_SCOPE)))
+                    .build()
+                val authResult = Identity.getAuthorizationClient(context).authorize(request).await()
+                if (authResult.hasResolution()) {
+                    val pendingIntent = authResult.pendingIntent
+                    if (silentOnly || pendingIntent == null) {
+                        if (!silentOnly) {
+                            viewModel.setDriveError("Cần cấp quyền truy cập Google Drive để tiếp tục.")
+                        }
+                        return@launch
+                    }
+                    pendingDriveAction = action
+                    driveAuthLauncher.launch(
+                        IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                    )
+                } else {
+                    val token = authResult.accessToken
+                    if (!token.isNullOrBlank()) {
+                        executeDriveAction(action, token)
+                    } else if (!silentOnly) {
+                        viewModel.setDriveError("Không lấy được mã truy cập Google Drive.")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!silentOnly) {
+                    viewModel.setDriveError(e.localizedMessage ?: "Không thể kết nối Google Drive.")
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.autoDriveSyncEnabled, uiState.localLastModifiedAt) {
+        if (uiState.autoDriveSyncEnabled && uiState.localLastModifiedAt > uiState.driveLastSyncAt) {
+            delay(2500)
+            requestDriveAuthorization(PendingDriveAction.SYNC, silentOnly = true)
+        }
     }
 
     // Refresh notification listener status on resume
@@ -229,17 +370,62 @@ private fun SoThuChiApp(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Zero-permission Photo Picker for Receipt Scanning
+    LaunchedEffect(uiState.aiQuickAddState) {
+        if (uiState.aiQuickAddState !is AiTaskState.Loading) {
+            isScanningReceipt = false
+        }
+    }
+
+    fun startReceiptScan(uri: Uri) {
+        val bitmap = decodeBitmapFromUri(context, uri)
+        if (bitmap != null) {
+            isScanningReceipt = true
+            viewModel.scanReceiptImage(bitmap) {
+                isScanningReceipt = false
+                editingTx = null
+                showAddSheet = true
+            }
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Không thể đọc ảnh đã chọn.")
+            }
+        }
+    }
+
+    // Zero-permission Photo Picker for Receipt / QR Bill Scanning
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            val bitmap = decodeBitmapFromUri(context, uri)
-            if (bitmap != null) {
-                viewModel.scanReceiptImage(bitmap) {
-                    editingTx = null
-                    showAddSheet = true
-                }
+            startReceiptScan(uri)
+        }
+    }
+
+    // Camera capture via FileProvider (no runtime CAMERA permission needed)
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (success && uri != null) {
+            startReceiptScan(uri)
+        }
+    }
+
+    fun launchCameraForReceipt() {
+        runCatching {
+            val receiptsDir = File(context.cacheDir, "receipts").apply { mkdirs() }
+            val imageFile = File(receiptsDir, "bill_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                imageFile
+            )
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }.onFailure {
+            scope.launch {
+                snackbarHostState.showSnackbar("Không thể mở camera trên thiết bị này.")
             }
         }
     }
@@ -319,70 +505,197 @@ private fun SoThuChiApp(
 
     val openNotifSettings = {
         runCatching {
-            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            context.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
     }
 
     val openBatterySettings = {
         runCatching {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            context.startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 640.dp
+    AmbientGlassBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 640.dp
+            val darkTheme = isSystemInDarkTheme()
 
-        Scaffold(
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        editingTx = null
-                        viewModel.clearReceiptPrefill()
-                        showAddSheet = true
-                    },
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("fab_add_transaction")
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                floatingActionButton = {
+                    FloatingActionButton(
+                        onClick = {
+                            editingTx = null
+                            viewModel.clearReceiptPrefill()
+                            showAddSheet = true
+                        },
+                        shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.testTag("fab_add_transaction")
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Thêm giao dịch")
+                    }
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GlassSurface(
+                                cornerRadius = 30.dp,
+                                tintColor = glassContainerColor(alphaOverride = if (darkTheme) 0.78f else 0.80f),
+                                shadowElevation = 10.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 520.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    MainTab.entries.forEachIndexed { index, tab ->
+                                        if (index == 2) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 52.dp)
+                                                    .clip(RoundedCornerShape(22.dp))
+                                                    .clickable { showScanBillSheet = true }
+                                                    .padding(vertical = 4.dp)
+                                                    .testTag("tab_scan_bill"),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                colors = listOf(
+                                                                    MaterialTheme.colorScheme.primary,
+                                                                    MaterialTheme.colorScheme.secondary
+                                                                )
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.QrCodeScanner,
+                                                        contentDescription = "Quét bill QR",
+                                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = "Quét bill",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+
+                                        val selected = selectedTabIndex == index
+                                        val pillColor = if (selected) {
+                                            if (darkTheme) {
+                                                Color.White.copy(alpha = 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                                            }
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                        val contentColor = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 52.dp)
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(pillColor)
+                                                .clickable { selectedTabIndex = index }
+                                                .padding(vertical = 5.dp, horizontal = 2.dp)
+                                                .testTag(tab.testTag),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = tab.label,
+                                                tint = contentColor,
+                                                modifier = Modifier.size(21.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = tab.label,
+                                                fontSize = 10.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = contentColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Thêm giao dịch")
-                }
-            },
-            bottomBar = {
-                if (!useRail) {
-                    NavigationBar {
-                        MainTab.entries.forEachIndexed { index, tab ->
-                            NavigationBarItem(
-                                selected = selectedTabIndex == index,
-                                onClick = { selectedTabIndex = index },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label, maxLines = 1) },
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
+                    if (useRail) {
+                        GlassSurface(
+                            cornerRadius = 24.dp,
+                            modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
+                        ) {
+                            NavigationRail(containerColor = Color.Transparent) {
+                                MainTab.entries.forEachIndexed { index, tab ->
+                                    if (index == 2) {
+                                        NavigationRailItem(
+                                            selected = false,
+                                            onClick = { showScanBillSheet = true },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.QrCodeScanner,
+                                                    contentDescription = "Quét bill QR"
+                                                )
+                                            },
+                                            label = { Text("Quét bill") },
+                                            modifier = Modifier.testTag("tab_scan_bill")
+                                        )
+                                    }
+                                    NavigationRailItem(
+                                        selected = selectedTabIndex == index,
+                                        onClick = { selectedTabIndex = index },
+                                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                        label = { Text(tab.label) },
+                                        modifier = Modifier.testTag(tab.testTag)
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useRail) {
-                    NavigationRail {
-                        MainTab.entries.forEachIndexed { index, tab ->
-                            NavigationRailItem(
-                                selected = selectedTabIndex == index,
-                                onClick = { selectedTabIndex = index },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
-                        }
-                    }
-                }
 
                 val contentModifier = Modifier
                     .weight(1f)
@@ -396,7 +709,7 @@ private fun SoThuChiApp(
                         isNotificationAccessEnabled = notifAccessEnabled,
                         onToggleHideBalances = { viewModel.toggleHideBalances() },
                         onOpenSetBudget = {
-                            selectedTabIndex = MainTab.WALLETS.ordinal
+                            selectedTabIndex = MainTab.SETTINGS.ordinal
                             showBudgetDialogInSettings = true
                         },
                         onAssignPendingCategory = { txId, catId ->
@@ -405,9 +718,7 @@ private fun SoThuChiApp(
                         onSubmitAiQuickAdd = { viewModel.parseAndAddNaturalLanguage(it) },
                         onClearAiState = { viewModel.clearAiQuickAddState() },
                         onScanReceipt = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            showScanBillSheet = true
                         },
                         onOpenNotificationSettings = { openNotifSettings() },
                         onOpenTransactionDetail = { item ->
@@ -436,13 +747,13 @@ private fun SoThuChiApp(
                         onShiftMonth = { viewModel.shiftMonth(it) },
                         onGenerateAiInsight = { viewModel.generateMonthlyAiInsight() },
                         onOpenBudgetSetup = {
-                            selectedTabIndex = MainTab.WALLETS.ordinal
+                            selectedTabIndex = MainTab.SETTINGS.ordinal
                             showBudgetDialogInSettings = true
                         },
                         modifier = contentModifier
                     )
 
-                    MainTab.WALLETS -> WalletsAndSettingsScreen(
+                    MainTab.SETTINGS -> WalletsAndSettingsScreen(
                         uiState = uiState,
                         isSignedIn = isSignedIn,
                         userEmail = userEmail,
@@ -494,11 +805,160 @@ private fun SoThuChiApp(
                         onImportJsonBackup = {
                             importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         },
+                        onBackupToDrive = {
+                            requestDriveAuthorization(PendingDriveAction.BACKUP)
+                        },
+                        onRequestDriveRestore = {
+                            requestDriveAuthorization(PendingDriveAction.RESTORE_PREVIEW)
+                        },
+                        onConfirmDriveRestore = {
+                            requestDriveAuthorization(PendingDriveAction.RESTORE_CONFIRM)
+                        },
+                        onDismissDriveRestore = {
+                            viewModel.dismissDriveRestorePreview()
+                        },
+                        onSyncWithDrive = {
+                            requestDriveAuthorization(PendingDriveAction.SYNC)
+                        },
+                        onToggleAutoDriveSync = { enabled ->
+                            if (enabled) {
+                                requestDriveAuthorization(PendingDriveAction.ENABLE_AUTO_SYNC)
+                            } else {
+                                viewModel.setAutoDriveSync(false)
+                            }
+                        },
                         modifier = contentModifier
                     )
                 }
             }
         }
+    }
+    }
+
+    if (showScanBillSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showScanBillSheet = false },
+            containerColor = glassContainerColor(alphaOverride = 0.92f)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Quét hóa đơn / Bill QR",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Chụp hóa đơn giấy, mã QR thanh toán hoặc chọn ảnh chụp màn hình chuyển khoản để tự động điền giao dịch.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            showScanBillSheet = false
+                            launchCameraForReceipt()
+                        }
+                        .testTag("scan_bill_camera_option")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoCamera,
+                            contentDescription = "Chụp ảnh hóa đơn hoặc QR",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "Chụp ảnh hóa đơn / QR",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Mở camera để chụp bill hoặc mã QR",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            showScanBillSheet = false
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                        .testTag("scan_bill_gallery_option")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = "Chọn ảnh từ thư viện",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                text = "Chọn ảnh từ thư viện",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Chọn ảnh bill hoặc ảnh chuyển khoản QR có sẵn",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+    }
+
+    if (isScanningReceipt) {
+        AlertDialog(
+            onDismissRequest = {},
+            confirmButton = {},
+            title = {
+                Text(
+                    text = "Đang quét bill...",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                    Text(
+                        text = "AI đang đọc số tiền và thông tin từ hóa đơn / mã QR...",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        )
     }
 
     if (showAddSheet) {
@@ -508,9 +968,7 @@ private fun SoThuChiApp(
             editingTx = editingTx,
             receiptPrefill = uiState.receiptPrefill,
             onRequestReceiptScan = {
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                showScanBillSheet = true
             },
             onDismiss = {
                 showAddSheet = false

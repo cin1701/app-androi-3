@@ -117,12 +117,12 @@ class AiFinanceRepository {
     private fun receiptSystemInstruction(categories: List<String>) = content {
         text(
             """
-            Bạn là hệ thống đọc hóa đơn bán lẻ tại Việt Nam (siêu thị, quán ăn, cafe, hóa đơn điện nước).
-            Trích xuất thông tin chính xác từ ảnh hóa đơn:
-            - merchantName: Tên cửa hàng/nhãn hiệu.
-            - finalAmount: Số tiền THỰC TRẢ cuối cùng (tìm Tổng cộng, Thành tiền, Khách phải trả, Total). Bỏ qua tiền thừa thối lại. Số nguyên VNĐ.
+            Bạn là hệ thống đọc hóa đơn và biên lai thanh toán tại Việt Nam (siêu thị, quán ăn, cafe, hóa đơn điện nước, hóa đơn có mã QR/VietQR, ảnh chụp giao dịch ngân hàng/ví điện tử).
+            Trích xuất thông tin chính xác từ ảnh:
+            - merchantName: Tên cửa hàng/nhãn hiệu hoặc người nhận.
+            - finalAmount: Số tiền THỰC TRẢ cuối cùng (tìm Tổng cộng, Thành tiền, Khách phải trả, Số tiền, Total). Bỏ qua tiền thừa thối lại. Số nguyên VNĐ.
             - suggestedCategory: Chọn 1 trong: ${categories.joinToString(", ")}.
-            - summaryNote: Tóm tắt ngắn 1 dòng các món chính (tối đa 50 ký tự).
+            - summaryNote: Tóm tắt ngắn 1 dòng các món chính hoặc nội dung thanh toán (tối đa 50 ký tự).
             """.trimIndent()
         )
     }

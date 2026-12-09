@@ -20,6 +20,10 @@ class AppPreferences(private val context: Context) {
         private val KEY_DAILY_BUDGET_REMAINING = longPreferencesKey("daily_budget_remaining")
         private val KEY_HAS_MONTHLY_BUDGET = booleanPreferencesKey("has_monthly_budget")
         private val KEY_LAST_AI_INSIGHT = stringPreferencesKey("last_ai_insight")
+        private val KEY_DRIVE_LAST_SYNC_AT = longPreferencesKey("drive_last_sync_at")
+        private val KEY_DRIVE_LAST_BACKUP_SIZE = longPreferencesKey("drive_last_backup_size")
+        private val KEY_AUTO_DRIVE_SYNC = booleanPreferencesKey("auto_drive_sync")
+        private val KEY_LOCAL_LAST_MODIFIED_AT = longPreferencesKey("local_last_modified_at")
 
         private const val WIDGET_PREFS = "widget_snapshot_prefs"
         private const val WIDGET_DAILY_LIMIT = "widget_daily_limit"
@@ -32,6 +36,10 @@ class AppPreferences(private val context: Context) {
 
     val hideBalances: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_BALANCES] ?: false }
     val lastAiInsight: Flow<String> = context.dataStore.data.map { it[KEY_LAST_AI_INSIGHT] ?: "" }
+    val driveLastSyncAt: Flow<Long> = context.dataStore.data.map { it[KEY_DRIVE_LAST_SYNC_AT] ?: 0L }
+    val driveLastBackupSize: Flow<Long> = context.dataStore.data.map { it[KEY_DRIVE_LAST_BACKUP_SIZE] ?: 0L }
+    val autoDriveSync: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_DRIVE_SYNC] ?: false }
+    val localLastModifiedAt: Flow<Long> = context.dataStore.data.map { it[KEY_LOCAL_LAST_MODIFIED_AT] ?: 0L }
 
     suspend fun setHideBalances(hide: Boolean) {
         context.dataStore.edit { it[KEY_HIDE_BALANCES] = hide }
@@ -39,6 +47,21 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setLastAiInsight(insight: String) {
         context.dataStore.edit { it[KEY_LAST_AI_INSIGHT] = insight }
+    }
+
+    suspend fun setDriveBackupMeta(timestampMillis: Long, sizeBytes: Long) {
+        context.dataStore.edit {
+            it[KEY_DRIVE_LAST_SYNC_AT] = timestampMillis
+            it[KEY_DRIVE_LAST_BACKUP_SIZE] = sizeBytes
+        }
+    }
+
+    suspend fun setAutoDriveSync(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_AUTO_DRIVE_SYNC] = enabled }
+    }
+
+    suspend fun markLocalModified(timestampMillis: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[KEY_LOCAL_LAST_MODIFIED_AT] = timestampMillis }
     }
 
     fun isSignInSkipped(): Boolean {

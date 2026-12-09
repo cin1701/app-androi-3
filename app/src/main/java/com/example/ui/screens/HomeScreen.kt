@@ -67,7 +67,10 @@ import com.example.R
 import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.TransactionItemRow
+import com.example.ui.components.glassSpecularBorder
 import com.example.ui.components.iconForName
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
@@ -99,21 +102,22 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Hero Balance Card
+        // 1. Hero Balance Card (Frosted Jewel Glass)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
-                                Color(0xFF0F6B5E),
-                                Color(0xFF0A473E),
-                                Color(0xFF07322C)
+                                Color(0xE60F766E),
+                                Color(0xEB0A4F48),
+                                Color(0xF0073330)
                             )
                         )
                     )
+                    .glassSpecularBorder(cornerRadius = 26.dp)
                     .padding(20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -228,16 +232,9 @@ fun HomeScreen(
 
         // 2. Safe Daily Limit Card
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
+            GlassCard(cornerRadius = 22.dp) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -280,6 +277,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     OutlinedButton(
                         onClick = onOpenSetBudget,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.testTag("home_set_budget_button")
                     ) {
                         Text(if (uiState.monthlyBudgetLimit > 0L) "Sửa" else "Đặt ngay")
@@ -291,14 +289,14 @@ fun HomeScreen(
         // 3. Notification Listener Prompt Banner (if disabled)
         if (!isNotificationAccessEnabled) {
             item {
-                Surface(
+                GlassSurface(
+                    cornerRadius = 20.dp,
+                    tintColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .clickable(onClick = onOpenNotificationSettings)
-                        .testTag("enable_notification_banner"),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(18.dp)
+                        .testTag("enable_notification_banner")
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -400,14 +398,8 @@ fun HomeScreen(
 
         // 5. AI Quick Entry + Receipt Scan Card
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
+            GlassCard(cornerRadius = 22.dp) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
@@ -530,15 +522,11 @@ fun HomeScreen(
 
         if (uiState.allTransactions.isEmpty()) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
+                GlassCard(cornerRadius = 22.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
+                            .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

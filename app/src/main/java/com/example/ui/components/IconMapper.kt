@@ -133,15 +133,14 @@ fun TransactionItemRow(
         }
     }
 
-    Surface(
+    GlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("transaction_item_${tx.id}")
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shape = RoundedCornerShape(16.dp)
+        cornerRadius = 18.dp,
+        shadowElevation = 2.dp
     ) {
         Row(
             modifier = Modifier

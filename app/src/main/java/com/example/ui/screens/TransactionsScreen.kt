@@ -47,12 +47,15 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
+import com.example.ui.components.GlassSurface
 import com.example.ui.components.TransactionItemRow
+import com.example.ui.components.glassContainerColor
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.viewmodel.MainUiState
 import com.example.util.Formatters
+import androidx.compose.material3.OutlinedTextFieldDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,11 +112,9 @@ fun TransactionsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
+            GlassSurface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 1.dp
+                cornerRadius = 18.dp
             ) {
                 Row(
                     modifier = Modifier
@@ -127,7 +128,8 @@ fun TransactionsScreen(
                     }
                     Text(
                         text = Formatters.formatMonthLabel(uiState.selectedMonthYear),
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     IconButton(onClick = { onShiftMonth(1) }, modifier = Modifier.testTag("tx_next_month")) {
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Tháng sau")
@@ -148,7 +150,12 @@ fun TransactionsScreen(
                     }
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = glassContainerColor(alphaOverride = 0.65f),
+                    unfocusedContainerColor = glassContainerColor(alphaOverride = 0.55f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("search_transactions_input")

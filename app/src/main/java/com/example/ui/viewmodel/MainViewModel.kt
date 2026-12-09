@@ -18,7 +18,9 @@ import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
 import com.example.data.local.entity.WalletEntity
 import com.example.data.preferences.AppPreferences
+import com.example.data.remote.DriveBackupMetadata
 import com.example.data.remote.FirestoreSyncRepository
+import com.example.data.remote.GoogleDriveBackupRepository
 import com.example.data.repository.ExpenseRepository
 import com.example.util.Formatters
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -76,6 +79,17 @@ sealed interface CloudSyncState {
     data class Error(val message: String) : CloudSyncState
 }
 
+sealed interface DriveSyncState {
+    data object Idle : DriveSyncState
+    data class Working(val actionLabel: String) : DriveSyncState
+    data class Synced(
+        val timestampMillis: Long,
+        val sizeBytes: Long,
+        val message: String
+    ) : DriveSyncState
+    data class Error(val message: String) : DriveSyncState
+}
+
 data class MainUiState(
     val activeWallets: List<WalletEntity> = emptyList(),
     val allWallets: List<WalletEntity> = emptyList(),
@@ -99,7 +113,13 @@ data class MainUiState(
     val aiQuickAddState: AiTaskState = AiTaskState.Idle,
     val aiInsightState: AiTaskState = AiTaskState.Idle,
     val receiptPrefill: AiParsedReceipt? = null,
-    val cloudSyncState: CloudSyncState = CloudSyncState.Idle
+    val cloudSyncState: CloudSyncState = CloudSyncState.Idle,
+    val driveSyncState: DriveSyncState = DriveSyncState.Idle,
+    val driveLastSyncAt: Long = 0L,
+    val driveLastBackupSize: Long = 0L,
+    val autoDriveSyncEnabled: Boolean = false,
+    val localLastModifiedAt: Long = 0L,
+    val driveRestorePreview: DriveBackupMetadata? = null
 )
 
 class MainViewModel(
@@ -107,7 +127,8 @@ class MainViewModel(
     private val prefs: AppPreferences,
     private val widgetUpdater: () -> Unit,
     private val firestoreRepo: FirestoreSyncRepository?,
-    private val currentUserId: String?
+    private val currentUserId: String?,
+    private val driveRepo: GoogleDriveBackupRepository = GoogleDriveBackupRepository()
 ) : ViewModel() {
     private val repo = ExpenseRepository(db)
     private val aiRepo = AiFinanceRepository()
@@ -117,6 +138,8 @@ class MainViewModel(
     private val aiInsightState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     private val receiptPrefill = MutableStateFlow<AiParsedReceipt?>(null)
     private val cloudSyncState = MutableStateFlow<CloudSyncState>(CloudSyncState.Idle)
+    private val driveSyncState = MutableStateFlow<DriveSyncState>(DriveSyncState.Idle)
+    private val driveRestorePreview = MutableStateFlow<DriveBackupMetadata?>(null)
     private val snackbarMessage = MutableStateFlow<String?>(null)
     private var lastDeletedTransaction: TransactionEntity? = null
 
@@ -215,13 +238,34 @@ class MainViewModel(
         AiTuple(quick, insight, receipt, savedInsight)
     }
 
+    private val driveMetaFlow = combine(
+        driveSyncState,
+        prefs.driveLastSyncAt,
+        prefs.driveLastBackupSize,
+        prefs.autoDriveSync,
+        prefs.localLastModifiedAt
+    ) { state, lastSync, size, autoSync, localMod ->
+        DriveTuple(state, lastSync, size, autoSync, localMod)
+    }
+
+    private val syncCombinedFlow = combine(
+        cloudSyncState,
+        driveMetaFlow,
+        driveRestorePreview
+    ) { cloud, drive, preview ->
+        SyncCombinedTuple(cloud, drive, preview)
+    }
+
     val uiState: StateFlow<MainUiState> = combine(
         baseDataFlow,
         secondaryDataFlow,
         budgetsForMonthFlow,
         aiStateFlow,
-        cloudSyncState
-    ) { base, secondary, budgets, ai, syncState ->
+        syncCombinedFlow
+    ) { base, secondary, budgets, ai, syncCombined ->
+        val syncState = syncCombined.cloudSyncState
+        val drive = syncCombined.drive
+        val restorePreview = syncCombined.restorePreview
         val month = secondary.selectedMonthYear
         val (monthStart, monthEnd) = Formatters.monthDateRange(month)
 
@@ -318,7 +362,13 @@ class MainViewModel(
             aiQuickAddState = ai.quickAddState,
             aiInsightState = resolvedInsightState,
             receiptPrefill = ai.receiptPrefill,
-            cloudSyncState = syncState
+            cloudSyncState = syncState,
+            driveSyncState = drive.syncState,
+            driveLastSyncAt = drive.lastSyncAt,
+            driveLastBackupSize = drive.lastBackupSize,
+            autoDriveSyncEnabled = drive.autoSyncEnabled,
+            localLastModifiedAt = drive.localLastModifiedAt,
+            driveRestorePreview = restorePreview
         )
     }.stateIn(
         scope = viewModelScope,
@@ -423,6 +473,7 @@ class MainViewModel(
                 entity
             }
             receiptPrefill.value = null
+            prefs.markLocalModified()
             firestoreRepo?.upsertTransaction(finalEntity)
                 ?.onFailure { snackbarMessage.value = "Đã lưu máy, lỗi đồng bộ cloud: ${it.localizedMessage ?: "Thử lại"}" }
             syncWalletsById(finalEntity.walletId, finalEntity.toWalletId)
@@ -434,6 +485,7 @@ class MainViewModel(
             val deleted = repo.deleteTransaction(txId)
             lastDeletedTransaction = deleted
             if (deleted != null) {
+                prefs.markLocalModified()
                 snackbarMessage.value = "Đã xóa giao dịch"
                 firestoreRepo?.deleteTransaction(txId)
                     ?.onFailure { snackbarMessage.value = "Đã xóa trên máy, lỗi đồng bộ cloud" }
@@ -448,6 +500,7 @@ class MainViewModel(
             val newId = repo.insertTransaction(deleted.copy(id = 0L))
             val restored = deleted.copy(id = newId)
             lastDeletedTransaction = null
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã khôi phục giao dịch"
             firestoreRepo?.upsertTransaction(restored)
             syncWalletsById(restored.walletId, restored.toWalletId)
@@ -457,6 +510,7 @@ class MainViewModel(
     fun assignPendingCategory(transactionId: Long, categoryId: Long) {
         viewModelScope.launch {
             repo.assignCategoryAndConfirm(transactionId, categoryId)
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã phân loại giao dịch"
             db.transactionDao().getById(transactionId)?.let { updated ->
                 firestoreRepo?.upsertTransaction(updated)
@@ -520,6 +574,7 @@ class MainViewModel(
                     count++
                 }
                 syncWalletsById(*affectedWalletIds.toTypedArray())
+                prefs.markLocalModified()
                 aiQuickAddState.value = AiTaskState.Success("AI đã ghi tự động $count giao dịch!")
             } catch (e: TimeoutCancellationException) {
                 aiQuickAddState.value = AiTaskState.Error("AI phản hồi quá lâu. Vui lòng thử lại.")
@@ -545,11 +600,15 @@ class MainViewModel(
                 aiQuickAddState.value = AiTaskState.Idle
                 onReady()
             } catch (e: TimeoutCancellationException) {
-                aiQuickAddState.value = AiTaskState.Error("Quét hóa đơn quá thời gian chờ. Vui lòng thử lại.")
+                val msg = "Quét hóa đơn quá thời gian chờ. Vui lòng thử lại."
+                aiQuickAddState.value = AiTaskState.Error(msg)
+                snackbarMessage.value = msg
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                aiQuickAddState.value = AiTaskState.Error(e.localizedMessage ?: "Không đọc được hóa đơn.")
+                val msg = e.localizedMessage ?: "Không đọc được hóa đơn."
+                aiQuickAddState.value = AiTaskState.Error(msg)
+                snackbarMessage.value = msg
             }
         }
     }
@@ -616,6 +675,7 @@ class MainViewModel(
                     status = if (matchedCat != null) TransactionStatus.CONFIRMED.name else TransactionStatus.PENDING_CATEGORY.name
                 )
                 val newId = repo.insertTransaction(entity)
+                prefs.markLocalModified()
                 firestoreRepo?.upsertTransaction(entity.copy(id = newId))
                 syncWalletsById(wallet.id)
                 snackbarMessage.value = "AI đã khôi phục giao dịch ${Formatters.formatVnd(parsed.amount)}"
@@ -631,6 +691,7 @@ class MainViewModel(
         viewModelScope.launch {
             val savedId = repo.saveWallet(wallet)
             val finalWallet = if (wallet.id == 0L) wallet.copy(id = savedId) else wallet
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã lưu ví ${finalWallet.name}"
             firestoreRepo?.upsertWallet(finalWallet)
                 ?.onFailure { snackbarMessage.value = "Đã lưu ví trên máy, lỗi đồng bộ cloud" }
@@ -640,6 +701,7 @@ class MainViewModel(
     fun archiveWallet(wallet: WalletEntity) {
         viewModelScope.launch {
             repo.archiveOrDeleteWallet(wallet)
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã ẩn ví ${wallet.name}"
             firestoreRepo?.upsertWallet(wallet.copy(isArchived = true))
         }
@@ -658,6 +720,7 @@ class MainViewModel(
             )
             val savedId = repo.saveBudget(budget)
             val finalBudget = if (budget.id == 0L) budget.copy(id = savedId) else budget
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã lưu ngân sách"
             firestoreRepo?.upsertBudget(finalBudget)
                 ?.onFailure { snackbarMessage.value = "Đã lưu ngân sách trên máy, lỗi đồng bộ cloud" }
@@ -667,6 +730,7 @@ class MainViewModel(
     fun deleteBudget(id: Long) {
         viewModelScope.launch {
             repo.deleteBudget(id)
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã xóa ngân sách"
             firestoreRepo?.deleteBudget(id)
         }
@@ -681,6 +745,7 @@ class MainViewModel(
                 priority = 10
             )
             val savedId = repo.saveAutoRule(rule)
+            prefs.markLocalModified()
             snackbarMessage.value = "Đã thêm quy tắc \"$keyword\""
             firestoreRepo?.upsertAutoRule(rule.copy(id = savedId))
         }
@@ -689,6 +754,7 @@ class MainViewModel(
     fun deleteAutoRule(id: Long) {
         viewModelScope.launch {
             repo.deleteAutoRule(id)
+            prefs.markLocalModified()
             firestoreRepo?.deleteAutoRule(id)
         }
     }
@@ -706,6 +772,7 @@ class MainViewModel(
         viewModelScope.launch {
             try {
                 repo.importFromJson(json)
+                prefs.markLocalModified()
                 if (firestoreRepo != null) {
                     snackbarMessage.value = "Khôi phục dữ liệu thành công! Đang đồng bộ..."
                     syncNow(showSuccessToast = false)
@@ -715,6 +782,229 @@ class MainViewModel(
             } catch (e: Exception) {
                 snackbarMessage.value = "Lỗi khôi phục: ${e.localizedMessage ?: "File không hợp lệ"}"
             }
+        }
+    }
+
+    fun backupToGoogleDrive(accessToken: String, silentSuccess: Boolean = false) {
+        viewModelScope.launch {
+            driveSyncState.value = DriveSyncState.Working("Đang sao lưu lên Google Drive...")
+            try {
+                val json = repo.exportToJson()
+                driveRepo.uploadBackup(accessToken, json)
+                    .onSuccess { meta ->
+                        prefs.setDriveBackupMeta(meta.modifiedTimeMillis, meta.sizeBytes)
+                        prefs.markLocalModified(meta.modifiedTimeMillis)
+                        driveSyncState.value = DriveSyncState.Synced(
+                            timestampMillis = meta.modifiedTimeMillis,
+                            sizeBytes = meta.sizeBytes,
+                            message = "Đã sao lưu lên Google Drive"
+                        )
+                        if (!silentSuccess) {
+                            snackbarMessage.value = "Đã sao lưu dữ liệu lên Google Drive!"
+                        }
+                    }
+                    .onFailure { error ->
+                        val msg = error.localizedMessage ?: "Sao lưu Google Drive thất bại"
+                        driveSyncState.value = DriveSyncState.Error(msg)
+                        if (!silentSuccess) {
+                            snackbarMessage.value = msg
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "Lỗi sao lưu Google Drive"
+                driveSyncState.value = DriveSyncState.Error(msg)
+                if (!silentSuccess) {
+                    snackbarMessage.value = msg
+                }
+            }
+        }
+    }
+
+    fun loadDriveRestorePreview(accessToken: String) {
+        viewModelScope.launch {
+            driveSyncState.value = DriveSyncState.Working("Đang kiểm tra bản sao lưu Drive...")
+            driveRepo.findLatestBackup(accessToken)
+                .onSuccess { meta ->
+                    if (meta == null) {
+                        val msg = "Chưa có bản sao lưu nào trên Google Drive."
+                        driveSyncState.value = DriveSyncState.Error(msg)
+                        snackbarMessage.value = msg
+                    } else {
+                        driveRestorePreview.value = meta
+                        driveSyncState.value = DriveSyncState.Idle
+                    }
+                }
+                .onFailure { error ->
+                    val msg = error.localizedMessage ?: "Không thể kiểm tra Google Drive"
+                    driveSyncState.value = DriveSyncState.Error(msg)
+                    snackbarMessage.value = msg
+                }
+        }
+    }
+
+    fun dismissDriveRestorePreview() {
+        driveRestorePreview.value = null
+    }
+
+    fun restoreFromGoogleDrive(accessToken: String) {
+        viewModelScope.launch {
+            driveRestorePreview.value = null
+            driveSyncState.value = DriveSyncState.Working("Đang tải bản sao lưu từ Drive...")
+            driveRepo.downloadBackup(accessToken)
+                .onSuccess { (meta, json) ->
+                    try {
+                        repo.importFromJson(json)
+                        prefs.setDriveBackupMeta(meta.modifiedTimeMillis, meta.sizeBytes)
+                        prefs.markLocalModified(meta.modifiedTimeMillis)
+                        driveSyncState.value = DriveSyncState.Synced(
+                            timestampMillis = meta.modifiedTimeMillis,
+                            sizeBytes = meta.sizeBytes,
+                            message = "Đã khôi phục từ Google Drive"
+                        )
+                        if (firestoreRepo != null) {
+                            syncNow(showSuccessToast = false)
+                        }
+                        snackbarMessage.value = "Đã khôi phục dữ liệu từ Google Drive thành công!"
+                    } catch (e: Exception) {
+                        val msg = "File trên Drive không hợp lệ: ${e.localizedMessage ?: ""}"
+                        driveSyncState.value = DriveSyncState.Error(msg)
+                        snackbarMessage.value = msg
+                    }
+                }
+                .onFailure { error ->
+                    val msg = error.localizedMessage ?: "Khôi phục từ Google Drive thất bại"
+                    driveSyncState.value = DriveSyncState.Error(msg)
+                    snackbarMessage.value = msg
+                }
+        }
+    }
+
+    fun syncWithGoogleDrive(accessToken: String, silentIfUpToDate: Boolean = false) {
+        viewModelScope.launch {
+            driveSyncState.value = DriveSyncState.Working("Đang đồng bộ Google Drive...")
+            driveRepo.findLatestBackup(accessToken)
+                .onSuccess { remoteMeta ->
+                    val lastDriveSync = prefs.driveLastSyncAt.first()
+                    val localModified = prefs.localLastModifiedAt.first()
+                    val localTxCount = db.transactionDao().getAllTransactionsOnce().size
+
+                    when {
+                        remoteMeta == null -> {
+                            val json = repo.exportToJson()
+                            driveRepo.uploadBackup(accessToken, json)
+                                .onSuccess { uploaded ->
+                                    prefs.setDriveBackupMeta(uploaded.modifiedTimeMillis, uploaded.sizeBytes)
+                                    prefs.markLocalModified(uploaded.modifiedTimeMillis)
+                                    driveSyncState.value = DriveSyncState.Synced(
+                                        timestampMillis = uploaded.modifiedTimeMillis,
+                                        sizeBytes = uploaded.sizeBytes,
+                                        message = "Đã tạo bản sao lưu Drive đầu tiên"
+                                    )
+                                    if (!silentIfUpToDate) {
+                                        snackbarMessage.value = "Đã đồng bộ dữ liệu lên Google Drive!"
+                                    }
+                                }
+                                .onFailure { err ->
+                                    val msg = err.localizedMessage ?: "Đồng bộ Drive thất bại"
+                                    driveSyncState.value = DriveSyncState.Error(msg)
+                                    if (!silentIfUpToDate) snackbarMessage.value = msg
+                                }
+                        }
+
+                        remoteMeta.modifiedTimeMillis > lastDriveSync && (localModified <= lastDriveSync || localTxCount == 0) -> {
+                            driveRepo.downloadBackup(accessToken)
+                                .onSuccess { (meta, json) ->
+                                    try {
+                                        repo.importFromJson(json)
+                                        prefs.setDriveBackupMeta(meta.modifiedTimeMillis, meta.sizeBytes)
+                                        prefs.markLocalModified(meta.modifiedTimeMillis)
+                                        driveSyncState.value = DriveSyncState.Synced(
+                                            timestampMillis = meta.modifiedTimeMillis,
+                                            sizeBytes = meta.sizeBytes,
+                                            message = "Đã cập nhật dữ liệu mới từ Drive"
+                                        )
+                                        if (firestoreRepo != null) {
+                                            syncNow(showSuccessToast = false)
+                                        }
+                                        snackbarMessage.value = "Đã đồng bộ bản sao lưu mới hơn từ Google Drive!"
+                                    } catch (e: Exception) {
+                                        val msg = "Lỗi đọc bản sao lưu Drive: ${e.localizedMessage ?: ""}"
+                                        driveSyncState.value = DriveSyncState.Error(msg)
+                                        snackbarMessage.value = msg
+                                    }
+                                }
+                                .onFailure { err ->
+                                    val msg = err.localizedMessage ?: "Không thể tải dữ liệu từ Drive"
+                                    driveSyncState.value = DriveSyncState.Error(msg)
+                                    if (!silentIfUpToDate) snackbarMessage.value = msg
+                                }
+                        }
+
+                        localModified > lastDriveSync || lastDriveSync == 0L -> {
+                            val json = repo.exportToJson()
+                            driveRepo.uploadBackup(accessToken, json)
+                                .onSuccess { uploaded ->
+                                    prefs.setDriveBackupMeta(uploaded.modifiedTimeMillis, uploaded.sizeBytes)
+                                    prefs.markLocalModified(uploaded.modifiedTimeMillis)
+                                    driveSyncState.value = DriveSyncState.Synced(
+                                        timestampMillis = uploaded.modifiedTimeMillis,
+                                        sizeBytes = uploaded.sizeBytes,
+                                        message = "Đã đẩy thay đổi mới lên Drive"
+                                    )
+                                    if (!silentIfUpToDate) {
+                                        snackbarMessage.value = "Đã đồng bộ thay đổi mới lên Google Drive!"
+                                    }
+                                }
+                                .onFailure { err ->
+                                    val msg = err.localizedMessage ?: "Đồng bộ Drive thất bại"
+                                    driveSyncState.value = DriveSyncState.Error(msg)
+                                    if (!silentIfUpToDate) snackbarMessage.value = msg
+                                }
+                        }
+
+                        else -> {
+                            prefs.setDriveBackupMeta(remoteMeta.modifiedTimeMillis, remoteMeta.sizeBytes)
+                            driveSyncState.value = DriveSyncState.Synced(
+                                timestampMillis = remoteMeta.modifiedTimeMillis,
+                                sizeBytes = remoteMeta.sizeBytes,
+                                message = "Google Drive đã ở trạng thái mới nhất"
+                            )
+                            if (!silentIfUpToDate) {
+                                snackbarMessage.value = "Dữ liệu Google Drive đã đồng bộ mới nhất!"
+                            }
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    val msg = error.localizedMessage ?: "Không thể kết nối Google Drive"
+                    driveSyncState.value = DriveSyncState.Error(msg)
+                    if (!silentIfUpToDate) {
+                        snackbarMessage.value = msg
+                    }
+                }
+        }
+    }
+
+    fun setAutoDriveSync(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setAutoDriveSync(enabled)
+        }
+    }
+
+    fun setDriveWorking(label: String) {
+        driveSyncState.value = DriveSyncState.Working(label)
+    }
+
+    fun setDriveError(message: String) {
+        driveSyncState.value = DriveSyncState.Error(message)
+        snackbarMessage.value = message
+    }
+
+    fun clearDriveWorkingIfNeeded() {
+        if (driveSyncState.value is DriveSyncState.Working) {
+            driveSyncState.value = DriveSyncState.Idle
         }
     }
 
@@ -742,5 +1032,19 @@ class MainViewModel(
         val insightState: AiTaskState,
         val receiptPrefill: AiParsedReceipt?,
         val savedInsight: String
+    )
+
+    private data class DriveTuple(
+        val syncState: DriveSyncState,
+        val lastSyncAt: Long,
+        val lastBackupSize: Long,
+        val autoSyncEnabled: Boolean,
+        val localLastModifiedAt: Long
+    )
+
+    private data class SyncCombinedTuple(
+        val cloudSyncState: CloudSyncState,
+        val drive: DriveTuple,
+        val restorePreview: DriveBackupMetadata?
     )
 }
