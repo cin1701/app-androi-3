@@ -29,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -58,7 +58,7 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Resolve Release Tag
         id: meta
@@ -134,7 +134,7 @@ jobs:
           ls -lh release-artifacts/
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sothuchi-apk-${{ steps.meta.outputs.artifact_ver }}
           path: release-artifacts/*.apk
@@ -142,16 +142,27 @@ jobs:
 
       - name: Attach APK to GitHub Release
         if: steps.meta.outputs.release_tag != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.meta.outputs.release_tag }}
-          name: Sổ Thu Chi ${{ steps.meta.outputs.release_tag }}
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(steps.meta.outputs.release_tag, '-') }}
-          files: release-artifacts/*.apk
-          body: |
-            Phiên bản phát hành **${{ steps.meta.outputs.release_tag }}** của ứng dụng **Sổ Thu Chi**.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          ARTIFACT_VER: ${{ steps.meta.outputs.artifact_ver }}
+        run: |
+          APK_PATH=$(find release-artifacts -maxdepth 1 -name '*.apk' -print -quit)
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "APK artifact missing" >&2
+            exit 1
+          fi
 
-            Tệp đính kèm:
-            - `SoThuChi-${{ steps.meta.outputs.artifact_ver }}.apk` — Cài đặt trực tiếp trên Android.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_PATH" --clobber
+          else
+            PRERELEASE_FLAG=""
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              PRERELEASE_FLAG="--prerelease"
+            fi
+            gh release create "$RELEASE_TAG" "$APK_PATH" \
+              --title "Sổ Thu Chi $RELEASE_TAG" \
+              --notes "Phiên bản phát hành **$RELEASE_TAG** của ứng dụng **Sổ Thu Chi**. Tệp đính kèm \`SoThuChi-$ARTIFACT_VER.apk\` dùng để cài đặt trực tiếp trên Android." \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
