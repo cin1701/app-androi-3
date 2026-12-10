@@ -44,7 +44,7 @@ jobs:
             mkdir -p "$HOME/android-sdk"
             SDK_ROOT="$HOME/android-sdk"
           fi
-          if [ -w "$SDK_ROOT" ]; then
+          if [ -w "$SDK_ROOT" ] && { [ ! -d "$SDK_ROOT/platforms" ] || [ -w "$SDK_ROOT/platforms" ]; }; then
             mkdir -p "$SDK_ROOT/licenses"
             printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\ne6b7c2ab7fa2298c15165e9583d0acf0b04a2232\n" > "$SDK_ROOT/licenses/android-sdk-license"
             printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_ROOT/licenses/android-sdk-preview-license"
