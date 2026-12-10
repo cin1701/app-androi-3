@@ -1,18 +1,30 @@
-name: Build & Release Android APK/AAB
+name: Build & Attach APK to Releases
 
 on:
   push:
     tags:
       - 'v*'
       - '[0-9]*.*'
+  release:
+    types:
+      - published
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Tag phiên bản để tạo/cập nhật Release (VD: v1.0.0, bỏ trống nếu chỉ build APK)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk-${{ github.event.release.tag_name || github.event.inputs.release_tag || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
-  build-and-release:
-    name: Build Release APK & AAB
+  build-and-release-apk:
+    name: Build & Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,6 +39,22 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG=""
+          fi
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          DISPLAY_VER="${TAG:-${GITHUB_REF_NAME:-dev}}"
+          echo "artifact_ver=${DISPLAY_VER//\//-}" >> "$GITHUB_OUTPUT"
 
       - name: Prepare environment and keystores
         env:
@@ -53,6 +81,7 @@ jobs:
             echo "USING_CI_TEMP_KEYSTORE=false" >> "$GITHUB_ENV"
           else
             TEMP_PASS="sothuchi_ci_release_key"
+            echo "::add-mask::$TEMP_PASS"
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_FILE" \
               -alias upload \
@@ -68,58 +97,43 @@ jobs:
             echo "USING_CI_TEMP_KEYSTORE=true" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Release APK & AAB
-        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+      - name: Build Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Prepare Release Artifacts
+      - name: Prepare APK Artifact
         run: |
           mkdir -p release-artifacts
-          VERSION_TAG="${GITHUB_REF_NAME:-manual}"
-          VERSION_SAFE="${VERSION_TAG//\//-}"
-
           APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
+          APK_NAME="SoThuChi-${{ steps.meta.outputs.artifact_ver }}.apk"
 
           if [ -f "$APK_SRC" ]; then
-            cp "$APK_SRC" "release-artifacts/SoThuChi-${VERSION_SAFE}.apk"
+            cp "$APK_SRC" "release-artifacts/${APK_NAME}"
           else
             echo "Release APK not found at $APK_SRC" >&2
             exit 1
           fi
 
-          if [ -f "$AAB_SRC" ]; then
-            cp "$AAB_SRC" "release-artifacts/SoThuChi-${VERSION_SAFE}.aab"
-          else
-            echo "Release AAB not found at $AAB_SRC" >&2
-            exit 1
-          fi
-
           ls -lh release-artifacts/
 
-      - name: Upload Workflow Artifacts
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sothuchi-release-${{ github.ref_name }}
-          path: release-artifacts/*
+          name: sothuchi-apk-${{ steps.meta.outputs.artifact_ver }}
+          path: release-artifacts/*.apk
           retention-days: 30
 
-      - name: Attach APK & AAB to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Attach APK to GitHub Release
+        if: steps.meta.outputs.release_tag != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Sổ Thu Chi ${{ github.ref_name }}
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: Sổ Thu Chi ${{ steps.meta.outputs.release_tag }}
           generate_release_notes: true
           draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          files: |
-            release-artifacts/*.apk
-            release-artifacts/*.aab
+          prerelease: ${{ contains(steps.meta.outputs.release_tag, '-') }}
+          files: release-artifacts/*.apk
           body: |
-            Phiên bản phát hành **${{ github.ref_name }}** của ứng dụng **Sổ Thu Chi**.
+            Phiên bản phát hành **${{ steps.meta.outputs.release_tag }}** của ứng dụng **Sổ Thu Chi**.
 
             Tệp đính kèm:
-            - `SoThuChi-${{ github.ref_name }}.apk` — Cài đặt trực tiếp trên điện thoại Android.
-            - `SoThuChi-${{ github.ref_name }}.aab` — Gói phát hành lên Google Play Console.
-
-            > Lưu ý chữ ký số: nếu repository chưa cấu hình GitHub Secrets (`KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`), file phát hành được ký bằng khóa tạm của CI (`USING_CI_TEMP_KEYSTORE=${{ env.USING_CI_TEMP_KEYSTORE }}`).
+            - `SoThuChi-${{ steps.meta.outputs.artifact_ver }}.apk` — Cài đặt trực tiếp trên điện thoại Android.

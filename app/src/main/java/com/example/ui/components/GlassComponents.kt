@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,7 +20,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -34,8 +32,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * iPhone-inspired soft ambient mesh/bokeh background so frosted glass panels
- * naturally reveal depth, color tint, and specular highlights without muddying text.
+ * iPhone-inspired soft ambient gradient backdrop using smooth radial gradients
+ * (no offscreen RenderEffect blur so compositing remains crisp across all devices).
  */
 @Composable
 fun AmbientGlassBackground(
@@ -50,25 +48,19 @@ fun AmbientGlassBackground(
     val baseBrush = if (darkTheme) {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFF070C10),
-                Color(0xFF0B1418),
-                Color(0xFF091015)
+                Color(0xFF080D11),
+                Color(0xFF0D161B),
+                Color(0xFF091116)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color(0xFFEAF2F6),
+                Color(0xFFE9F2F7),
                 Color(0xFFF3F6FA),
-                Color(0xFFEBF3F0)
+                Color(0xFFEAF3F0)
             )
         )
-    }
-
-    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Modifier.blur(56.dp)
-    } else {
-        Modifier
     }
 
     Box(
@@ -76,73 +68,66 @@ fun AmbientGlassBackground(
             .fillMaxSize()
             .background(baseBrush)
     ) {
-        // Ambient luminous orbs behind frosted glass surfaces
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .then(blurMod)
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = (-70).dp, y = (-50).dp)
-                    .size(280.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                primary.copy(alpha = if (darkTheme) 0.34f else 0.24f),
-                                Color.Transparent
-                            )
+                .align(Alignment.TopStart)
+                .offset(x = (-90).dp, y = (-70).dp)
+                .size(320.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            primary.copy(alpha = if (darkTheme) 0.24f else 0.16f),
+                            Color.Transparent
                         )
                     )
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 80.dp, y = 70.dp)
-                    .size(260.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF38BDF8).copy(alpha = if (darkTheme) 0.22f else 0.22f),
-                                Color.Transparent
-                            )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 90.dp, y = 60.dp)
+                .size(300.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF38BDF8).copy(alpha = if (darkTheme) 0.16f else 0.15f),
+                            Color.Transparent
                         )
                     )
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = (-80).dp, y = 110.dp)
-                    .size(240.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                secondary.copy(alpha = if (darkTheme) 0.20f else 0.16f),
-                                Color.Transparent
-                            )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (-100).dp, y = 120.dp)
+                .size(280.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            secondary.copy(alpha = if (darkTheme) 0.14f else 0.11f),
+                            Color.Transparent
                         )
                     )
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .offset(x = 60.dp, y = 50.dp)
-                    .size(300.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                tertiary.copy(alpha = if (darkTheme) 0.18f else 0.15f),
-                                Color.Transparent
-                            )
+                )
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = 80.dp, y = 70.dp)
+                .size(320.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            tertiary.copy(alpha = if (darkTheme) 0.13f else 0.10f),
+                            Color.Transparent
                         )
                     )
-            )
-        }
+                )
+        )
 
         content()
     }
@@ -152,9 +137,9 @@ fun AmbientGlassBackground(
 fun glassContainerColor(alphaOverride: Float? = null): Color {
     val darkTheme = isSystemInDarkTheme()
     return if (darkTheme) {
-        Color(0xFF172227).copy(alpha = alphaOverride ?: 0.68f)
+        Color(0xFF162026).copy(alpha = alphaOverride ?: 0.82f)
     } else {
-        Color.White.copy(alpha = alphaOverride ?: 0.72f)
+        Color.White.copy(alpha = alphaOverride ?: 0.84f)
     }
 }
 
@@ -162,9 +147,9 @@ fun glassContainerColor(alphaOverride: Float? = null): Color {
 fun glassInnerContainerColor(): Color {
     val darkTheme = isSystemInDarkTheme()
     return if (darkTheme) {
-        Color.White.copy(alpha = 0.07f)
+        Color.White.copy(alpha = 0.08f)
     } else {
-        Color.White.copy(alpha = 0.56f)
+        Color(0xFFF3F7FA).copy(alpha = 0.82f)
     }
 }
 
@@ -174,25 +159,24 @@ fun glassBorderBrush(accentColor: Color? = null): Brush {
     return if (darkTheme) {
         Brush.linearGradient(
             colors = listOf(
-                (accentColor ?: Color.White).copy(alpha = 0.26f),
-                Color.White.copy(alpha = 0.07f),
-                Color.White.copy(alpha = 0.14f)
+                (accentColor ?: Color.White).copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.09f),
+                Color.White.copy(alpha = 0.15f)
             )
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.95f),
-                (accentColor ?: Color.White).copy(alpha = 0.45f),
-                Color.White.copy(alpha = 0.65f)
+                Color.White.copy(alpha = 0.96f),
+                (accentColor ?: Color(0xFFCBD5E1)).copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.78f)
             )
         )
     }
 }
 
 /**
- * Reusable iPhone-style frosted glass card with translucent fill, specular sheen,
- * and crisp hairline highlight border.
+ * Reusable iPhone-style frosted glass card without elevation shadow bleed.
  */
 @Composable
 fun GlassCard(
@@ -209,26 +193,26 @@ fun GlassCard(
     val sheenBrush = if (darkTheme) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.08f),
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.08f)
+                Color.White.copy(alpha = 0.06f),
+                Color.Transparent
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.42f),
-                Color.White.copy(alpha = 0.10f),
-                Color.White.copy(alpha = 0.20f)
+                Color.White.copy(alpha = 0.36f),
+                Color.White.copy(alpha = 0.06f)
             )
         )
     }
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape),
         shape = shape,
         color = baseFill,
-        shadowElevation = if (darkTheme) 6.dp else 4.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, glassBorderBrush(accentBorderColor))
     ) {
         Column(
@@ -242,25 +226,25 @@ fun GlassCard(
 }
 
 /**
- * Lighter glass container for clickable rows, pill switchers, and nested sub-cards.
+ * Lighter glass container for clickable rows, pill switchers, and floating docks.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 18.dp,
     tintColor: Color? = null,
-    shadowElevation: Dp = 2.dp,
+    shadowElevation: Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
     val shape = RoundedCornerShape(cornerRadius)
-    val fill = tintColor ?: glassContainerColor(alphaOverride = if (darkTheme) 0.60f else 0.66f)
+    val fill = tintColor ?: glassContainerColor(alphaOverride = if (darkTheme) 0.78f else 0.82f)
     Surface(
-        modifier = modifier,
+        modifier = modifier.clip(shape),
         shape = shape,
         color = fill,
-        shadowElevation = shadowElevation,
-        border = BorderStroke(0.9.dp, glassBorderBrush()),
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, glassBorderBrush()),
         content = content
     )
 }
@@ -270,7 +254,7 @@ fun GlassSurface(
  */
 fun Modifier.glassSpecularBorder(
     cornerRadius: Dp = 26.dp,
-    topAlpha: Float = 0.48f,
+    topAlpha: Float = 0.45f,
     bottomAlpha: Float = 0.14f
 ): Modifier = drawBehind {
     val radiusPx = cornerRadius.toPx()

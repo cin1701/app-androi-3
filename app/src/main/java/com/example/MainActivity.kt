@@ -524,18 +524,20 @@ private fun SoThuChiApp(
                 containerColor = Color.Transparent,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 floatingActionButton = {
-                    FloatingActionButton(
-                        onClick = {
-                            editingTx = null
-                            viewModel.clearReceiptPrefill()
-                            showAddSheet = true
-                        },
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("fab_add_transaction")
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Thêm giao dịch")
+                    if (selectedTabIndex == MainTab.HOME.ordinal || selectedTabIndex == MainTab.TRANSACTIONS.ordinal) {
+                        FloatingActionButton(
+                            onClick = {
+                                editingTx = null
+                                viewModel.clearReceiptPrefill()
+                                showAddSheet = true
+                            },
+                            shape = CircleShape,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.testTag("fab_add_transaction")
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Thêm giao dịch")
+                        }
                     }
                 },
                 bottomBar = {
@@ -549,8 +551,8 @@ private fun SoThuChiApp(
                         ) {
                             GlassSurface(
                                 cornerRadius = 30.dp,
-                                tintColor = glassContainerColor(alphaOverride = if (darkTheme) 0.78f else 0.80f),
-                                shadowElevation = 10.dp,
+                                tintColor = glassContainerColor(alphaOverride = if (darkTheme) 0.88f else 0.90f),
+                                shadowElevation = 0.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 520.dp)
