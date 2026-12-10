@@ -18,6 +18,3 @@ local.properties
 debug.keystore
 .android-preview/
 *-debug.log
-*.jks
-release-artifacts/
-
