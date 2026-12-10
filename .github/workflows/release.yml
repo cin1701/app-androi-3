@@ -31,11 +31,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
+          java-version: '21'
           distribution: 'temurin'
+
+      - name: Setup Android SDK & Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36.1 & Accept Licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER=$(command -v sdkmanager || true)
+          if [ -z "$SDKMANAGER" ] && [ -d "$SDK_ROOT/cmdline-tools" ]; then
+            SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0" || true
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -69,12 +84,12 @@ jobs:
           fi
 
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
+            tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
           fi
 
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
             echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
@@ -82,7 +97,7 @@ jobs:
           else
             TEMP_PASS="sothuchi_ci_release_key"
             echo "::add-mask::$TEMP_PASS"
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt -v \
               -keystore "$KEYSTORE_FILE" \
               -alias upload \
               -keyalg RSA \
@@ -98,18 +113,18 @@ jobs:
           fi
 
       - name: Build Release APK
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Prepare APK Artifact
         run: |
           mkdir -p release-artifacts
-          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' -print -quit)
           APK_NAME="SoThuChi-${{ steps.meta.outputs.artifact_ver }}.apk"
 
-          if [ -f "$APK_SRC" ]; then
+          if [ -n "$APK_SRC" ] && [ -f "$APK_SRC" ]; then
             cp "$APK_SRC" "release-artifacts/${APK_NAME}"
           else
-            echo "Release APK not found at $APK_SRC" >&2
+            echo "Release APK not found in app/build/outputs/apk/release" >&2
             exit 1
           fi
 
