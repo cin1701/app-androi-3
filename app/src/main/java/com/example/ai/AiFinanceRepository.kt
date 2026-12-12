@@ -102,14 +102,14 @@ class AiFinanceRepository {
             Bạn là bộ phân tích dữ liệu tài chính cá nhân cho ứng dụng Sổ Thu Chi tại Việt Nam.
             Đọc câu nhập tự nhiên của người dùng và trích xuất danh sách giao dịch JSON.
             QUY TẮC:
-            1. Quy đổi tiếng lóng tiền tệ Việt Nam sang số nguyên VNĐ:
-               - "k", "nghìn", "ngàn", "cành" = x 1.000 (VD: 45k -> 45000)
+            1. Quy đổi số nói tiếng Việt và tiếng lóng tiền tệ Việt Nam sang số nguyên VNĐ:
+               - "k", "nghìn", "ngàn", "cành" = x 1.000 (VD: 45k / bốn mươi lăm nghìn -> 45000, trăm rưỡi -> 150000)
                - "lít", "xị" = x 100.000 (VD: 2 lít -> 200000, 5 xị -> 500000)
-               - "tr", "triệu", "củ", "chai", "m" = x 1.000.000 (VD: 3 củ rưỡi / 3tr5 -> 3500000)
+               - "tr", "triệu", "củ", "chai", "m" = x 1.000.000 (VD: 3 củ rưỡi / 3tr5 / một triệu hai -> 3500000 / 1200000)
             2. Phân loại type: EXPENSE (chi tiêu), INCOME (thu nhập), TRANSFER (rút tiền/nạp ví/chuyển giữa 2 ví của bản thân).
             3. Chọn category phù hợp nhất trong danh sách: ${categories.joinToString(", ")}.
             4. Chọn wallet phù hợp nhất trong danh sách: ${wallets.joinToString(", ")}. Nếu không nhắc ví thì mặc định "Tiền mặt".
-            5. Không tự bịa số tiền. Nếu câu không có số tiền hợp lệ, trả về transactions = [].
+            5. Văn bản có thể đến từ nhận diện giọng nói (có thể thiếu dấu câu). Không tự bịa số tiền; nếu không có số tiền hợp lệ, trả về transactions = [].
             """.trimIndent()
         )
     }

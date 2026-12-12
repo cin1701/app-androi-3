@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,8 +31,10 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
@@ -38,8 +42,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,11 +61,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +79,10 @@ import com.example.data.local.entity.TransactionWithDetails
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.TransactionItemRow
+import com.example.ui.components.VoiceWaveformChart
 import com.example.ui.components.glassSpecularBorder
 import com.example.ui.components.iconForName
+import com.example.ui.components.rememberVoiceInputController
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -96,6 +107,41 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var quickInput by remember { mutableStateOf("") }
+    var lastSubmittedFromVoice by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.aiQuickAddState) {
+        when (uiState.aiQuickAddState) {
+            is AiTaskState.Success -> {
+                quickInput = ""
+                lastSubmittedFromVoice = false
+            }
+            is AiTaskState.Idle,
+            is AiTaskState.Error -> {
+                lastSubmittedFromVoice = false
+            }
+            is AiTaskState.Loading,
+            is AiTaskState.Streaming -> Unit
+        }
+    }
+
+    val voiceController = rememberVoiceInputController(
+        onPartialTranscript = { partial ->
+            quickInput = partial
+        },
+        onFinalTranscript = { finalText ->
+            quickInput = finalText
+            if (finalText.isNotBlank() && uiState.aiQuickAddState !is AiTaskState.Loading) {
+                lastSubmittedFromVoice = true
+                onSubmitAiQuickAdd(finalText)
+            }
+        }
+    )
+
+    val micPulseScale by animateFloatAsState(
+        targetValue = if (voiceController.isListening) 1f + (voiceController.rmsLevel * 0.14f) else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "mic_pulse"
+    )
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -440,30 +486,67 @@ fun HomeScreen(
                             value = quickInput,
                             onValueChange = {
                                 quickInput = it
+                                voiceController.clearError()
                                 if (uiState.aiQuickAddState !is AiTaskState.Idle) onClearAiState()
                             },
-                            placeholder = { Text("VD: Phở sáng 45k, đổ xăng 1 lít bằng MoMo") },
+                            placeholder = { Text("VD: Nói hoặc gõ \"Phở sáng 45 nghìn\"") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
-                                if (quickInput.isNotBlank() && uiState.aiQuickAddState !is AiTaskState.Loading) {
+                                if (quickInput.isNotBlank() &&
+                                    uiState.aiQuickAddState !is AiTaskState.Loading &&
+                                    !voiceController.isListening
+                                ) {
+                                    lastSubmittedFromVoice = false
                                     onSubmitAiQuickAdd(quickInput)
-                                    quickInput = ""
                                 }
                             }),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("ai_quick_input")
                         )
+                        FilledTonalIconButton(
+                            onClick = {
+                                onClearAiState()
+                                voiceController.toggleListening()
+                            },
+                            enabled = uiState.aiQuickAddState !is AiTaskState.Loading,
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (voiceController.isListening) {
+                                    ExpenseCoral.copy(alpha = 0.18f)
+                                } else {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                },
+                                contentColor = if (voiceController.isListening) {
+                                    ExpenseCoral
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            ),
+                            modifier = Modifier
+                                .size(50.dp)
+                                .scale(micPulseScale)
+                                .testTag("ai_voice_input_button")
+                        ) {
+                            Icon(
+                                imageVector = if (voiceController.isListening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = stringResource(
+                                    if (voiceController.isListening) R.string.voice_input_stop_cd else R.string.voice_input_start_cd
+                                )
+                            )
+                        }
                         Button(
                             onClick = {
-                                val text = quickInput
-                                quickInput = ""
-                                onSubmitAiQuickAdd(text)
+                                voiceController.clearError()
+                                lastSubmittedFromVoice = false
+                                onSubmitAiQuickAdd(quickInput)
                             },
-                            enabled = quickInput.isNotBlank() && uiState.aiQuickAddState !is AiTaskState.Loading,
+                            enabled = quickInput.isNotBlank() &&
+                                uiState.aiQuickAddState !is AiTaskState.Loading &&
+                                !voiceController.isListening,
                             modifier = Modifier
-                                .height(52.dp)
+                                .height(50.dp)
                                 .testTag("ai_quick_send_button"),
                             contentPadding = PaddingValues(horizontal = 14.dp)
                         ) {
@@ -477,6 +560,25 @@ fun HomeScreen(
                                 Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Gửi AI")
                             }
                         }
+                    }
+
+                    val isAnalyzingAi = uiState.aiQuickAddState is AiTaskState.Loading
+                    AnimatedVisibility(visible = voiceController.isListening || isAnalyzingAi) {
+                        VoiceWaveformChart(
+                            samples = voiceController.waveformSamples,
+                            isRecording = voiceController.isListening,
+                            isAnalyzing = isAnalyzingAi,
+                            isFromVoice = lastSubmittedFromVoice,
+                            onCancelRecording = { voiceController.stopListening() }
+                        )
+                    }
+
+                    AnimatedVisibility(visible = !voiceController.isListening && voiceController.errorMessage != null) {
+                        Text(
+                            text = voiceController.errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ExpenseCoral
+                        )
                     }
 
                     AnimatedVisibility(visible = uiState.aiQuickAddState is AiTaskState.Success || uiState.aiQuickAddState is AiTaskState.Error) {

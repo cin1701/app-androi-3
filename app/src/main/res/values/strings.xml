@@ -6,4 +6,13 @@
     <string name="shortcut_add_long">Thêm khoản thu chi nhanh</string>
     <string name="shortcut_scan_short">Quét hóa đơn</string>
     <string name="shortcut_scan_long">Quét hóa đơn bằng AI</string>
+    <string name="voice_input_start_cd">Nhập nhanh bằng giọng nói</string>
+    <string name="voice_input_stop_cd">Dừng ghi âm giọng nói</string>
+    <string name="voice_input_listening">Đang nghe tiếng Việt… Hãy nói khoản thu chi</string>
+    <string name="voice_input_prompt">Nói khoản thu chi (VD: Phở sáng 45 nghìn)</string>
+    <string name="voice_input_permission_denied">Cần cấp quyền Micro để dùng nhập nhanh bằng giọng nói.</string>
+    <string name="voice_input_unavailable">Thiết bị chưa cài đặt dịch vụ nhận diện giọng nói.</string>
+    <string name="voice_waveform_recording_badge">Đang ghi âm</string>
+    <string name="voice_waveform_analyzing_voice">AI đang phân tích giọng nói…</string>
+    <string name="voice_waveform_analyzing_text">AI đang phân tích giao dịch…</string>
 </resources>
