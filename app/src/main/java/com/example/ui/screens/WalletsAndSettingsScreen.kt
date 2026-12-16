@@ -31,8 +31,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
@@ -64,6 +68,8 @@ import com.example.data.local.entity.CategoryType
 import com.example.data.local.entity.WalletEntity
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.glassInnerContainerColor
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -75,6 +81,8 @@ import com.example.util.Formatters
 @Composable
 fun WalletsAndSettingsScreen(
     uiState: MainUiState,
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     isSignedIn: Boolean,
     userEmail: String?,
     isSigningIn: Boolean,
@@ -268,6 +276,13 @@ fun WalletsAndSettingsScreen(
                         subtitle = backupSummary,
                         onClick = { activeSection = SettingsSection.BACKUP },
                         testTag = "settings_section_backup"
+                    )
+                }
+
+                item {
+                    ThemeModeSelectorCard(
+                        themeMode = themeMode,
+                        onSelectThemeMode = onSelectThemeMode
                     )
                 }
             }
@@ -555,6 +570,118 @@ private fun IosSettingsMenuRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 modifier = Modifier.size(22.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeSelectorCard(
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit
+) {
+    GlassCard(cornerRadius = 22.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF6366F1), Color(0xFF8B5CF6))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Palette,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Giao diện",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = when (themeMode) {
+                            AppThemeMode.SYSTEM -> "Tự động theo hệ thống"
+                            AppThemeMode.LIGHT -> "Chế độ nền sáng"
+                            AppThemeMode.DARK -> "Chế độ nền tối"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            GlassSurface(
+                cornerRadius = 16.dp,
+                tintColor = glassInnerContainerColor(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AppThemeMode.entries.forEach { mode ->
+                        val selected = themeMode == mode
+                        val icon = when (mode) {
+                            AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                            AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                            AppThemeMode.DARK -> Icons.Rounded.DarkMode
+                        }
+                        val bgColor = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Transparent
+                        }
+                        val fgColor = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(bgColor)
+                                .clickable { onSelectThemeMode(mode) }
+                                .padding(horizontal = 6.dp, vertical = 8.dp)
+                                .testTag("theme_mode_${mode.storageKey}"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = mode.label,
+                                tint = fgColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = fgColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,6 +25,7 @@ class AppPreferences(private val context: Context) {
         private val KEY_DRIVE_LAST_BACKUP_SIZE = longPreferencesKey("drive_last_backup_size")
         private val KEY_AUTO_DRIVE_SYNC = booleanPreferencesKey("auto_drive_sync")
         private val KEY_LOCAL_LAST_MODIFIED_AT = longPreferencesKey("local_last_modified_at")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
 
         private const val WIDGET_PREFS = "widget_snapshot_prefs"
         private const val WIDGET_DAILY_LIMIT = "widget_daily_limit"
@@ -32,6 +34,7 @@ class AppPreferences(private val context: Context) {
 
         private const val AUTH_PREFS = "auth_ui_prefs"
         private const val KEY_SIGN_IN_SKIPPED = "sign_in_skipped"
+        private const val KEY_THEME_MODE_CACHE = "theme_mode_cache"
     }
 
     val hideBalances: Flow<Boolean> = context.dataStore.data.map { it[KEY_HIDE_BALANCES] ?: false }
@@ -40,6 +43,9 @@ class AppPreferences(private val context: Context) {
     val driveLastBackupSize: Flow<Long> = context.dataStore.data.map { it[KEY_DRIVE_LAST_BACKUP_SIZE] ?: 0L }
     val autoDriveSync: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_DRIVE_SYNC] ?: false }
     val localLastModifiedAt: Flow<Long> = context.dataStore.data.map { it[KEY_LOCAL_LAST_MODIFIED_AT] ?: 0L }
+    val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
+        AppThemeMode.fromKey(prefs[KEY_THEME_MODE] ?: getCachedThemeMode().storageKey)
+    }
 
     suspend fun setHideBalances(hide: Boolean) {
         context.dataStore.edit { it[KEY_HIDE_BALANCES] = hide }
@@ -62,6 +68,20 @@ class AppPreferences(private val context: Context) {
 
     suspend fun markLocalModified(timestampMillis: Long = System.currentTimeMillis()) {
         context.dataStore.edit { it[KEY_LOCAL_LAST_MODIFIED_AT] = timestampMillis }
+    }
+
+    fun getCachedThemeMode(): AppThemeMode {
+        val key = context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_THEME_MODE_CACHE, AppThemeMode.SYSTEM.storageKey)
+        return AppThemeMode.fromKey(key)
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME_MODE_CACHE, mode.storageKey)
+            .apply()
+        context.dataStore.edit { it[KEY_THEME_MODE] = mode.storageKey }
     }
 
     fun isSignInSkipped(): Boolean {

@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.LocalAppDarkTheme
 
 /**
  * iPhone-inspired soft ambient gradient backdrop using smooth radial gradients
@@ -40,7 +40,7 @@ fun AmbientGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -135,7 +135,7 @@ fun AmbientGlassBackground(
 
 @Composable
 fun glassContainerColor(alphaOverride: Float? = null): Color {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     return if (darkTheme) {
         Color(0xFF162026).copy(alpha = alphaOverride ?: 0.82f)
     } else {
@@ -145,7 +145,7 @@ fun glassContainerColor(alphaOverride: Float? = null): Color {
 
 @Composable
 fun glassInnerContainerColor(): Color {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     return if (darkTheme) {
         Color.White.copy(alpha = 0.08f)
     } else {
@@ -155,7 +155,7 @@ fun glassInnerContainerColor(): Color {
 
 @Composable
 fun glassBorderBrush(accentColor: Color? = null): Brush {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     return if (darkTheme) {
         Brush.linearGradient(
             colors = listOf(
@@ -188,7 +188,7 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape: Shape = RoundedCornerShape(cornerRadius)
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     val baseFill = tintColor ?: glassContainerColor()
     val sheenBrush = if (darkTheme) {
         Brush.verticalGradient(
@@ -236,7 +236,7 @@ fun GlassSurface(
     shadowElevation: Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalAppDarkTheme.current
     val shape = RoundedCornerShape(cornerRadius)
     val fill = tintColor ?: glassContainerColor(alphaOverride = if (darkTheme) 0.78f else 0.82f)
     Surface(

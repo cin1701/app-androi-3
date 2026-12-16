@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings as AndroidSettings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -116,6 +117,8 @@ import com.example.ui.screens.NotificationDebuggerScreen
 import com.example.ui.screens.StatsScreen
 import com.example.ui.screens.TransactionsScreen
 import com.example.ui.screens.WalletsAndSettingsScreen
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.LocalAppDarkTheme
 import com.example.ui.theme.SoThuChiTheme
 import com.example.ui.viewmodel.AiTaskState
 import com.example.ui.viewmodel.MainViewModel
@@ -158,10 +161,42 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            SoThuChiTheme {
-                val context = LocalContext.current
-                val app = context.applicationContext as Application
-                val appPrefs = remember(app) { AppPreferences(app) }
+            val context = LocalContext.current
+            val app = context.applicationContext as Application
+            val appPrefs = remember(app) { AppPreferences(app) }
+            val themeScope = rememberCoroutineScope()
+            val themeMode by appPrefs.themeMode.collectAsStateWithLifecycle(
+                initialValue = appPrefs.getCachedThemeMode()
+            )
+            val systemDark = isSystemInDarkTheme()
+            val resolvedDarkTheme = when (themeMode) {
+                AppThemeMode.SYSTEM -> systemDark
+                AppThemeMode.LIGHT -> false
+                AppThemeMode.DARK -> true
+            }
+
+            LaunchedEffect(resolvedDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (resolvedDarkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (resolvedDarkTheme) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT
+                        )
+                    }
+                )
+            }
+
+            SoThuChiTheme(themeMode = themeMode) {
                 var skippedSignIn by remember { mutableStateOf(appPrefs.isSignInSkipped()) }
 
                 val authUser by Firebase.auth.authStateFlow()
@@ -210,6 +245,10 @@ class MainActivity : ComponentActivity() {
                         SoThuChiApp(
                             viewModel = viewModel,
                             uiState = uiState,
+                            themeMode = themeMode,
+                            onSelectThemeMode = { mode ->
+                                themeScope.launch { appPrefs.setThemeMode(mode) }
+                            },
                             isSignedIn = currentUser != null,
                             userEmail = currentUser?.email,
                             snackbarMessage = snackbarMessage,
@@ -242,6 +281,8 @@ class MainActivity : ComponentActivity() {
 private fun SoThuChiApp(
     viewModel: MainViewModel,
     uiState: com.example.ui.viewmodel.MainUiState,
+    themeMode: AppThemeMode,
+    onSelectThemeMode: (AppThemeMode) -> Unit,
     isSignedIn: Boolean,
     userEmail: String?,
     snackbarMessage: String?,
@@ -518,7 +559,7 @@ private fun SoThuChiApp(
     AmbientGlassBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 640.dp
-            val darkTheme = isSystemInDarkTheme()
+            val darkTheme = LocalAppDarkTheme.current
 
             Scaffold(
                 containerColor = Color.Transparent,
@@ -757,6 +798,8 @@ private fun SoThuChiApp(
 
                     MainTab.SETTINGS -> WalletsAndSettingsScreen(
                         uiState = uiState,
+                        themeMode = themeMode,
+                        onSelectThemeMode = onSelectThemeMode,
                         isSignedIn = isSignedIn,
                         userEmail = userEmail,
                         isSigningIn = isSigningInInSettings,
