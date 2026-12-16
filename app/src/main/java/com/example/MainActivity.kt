@@ -104,6 +104,7 @@ import com.example.data.preferences.AppPreferences
 import com.example.data.remote.FirestoreSyncRepository
 import com.example.data.remote.GoogleDriveBackupRepository
 import com.example.service.BankNotificationService
+import com.example.service.LoanReminderScheduler
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.onGoogleSignInClicked
@@ -130,6 +131,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -233,7 +236,13 @@ class MainActivity : ComponentActivity() {
                                         prefs = appPrefs,
                                         widgetUpdater = { DailyLimitWidgetProvider.updateAllWidgets(app) },
                                         firestoreRepo = firestoreRepo,
-                                        currentUserId = currentUser?.uid
+                                        currentUserId = currentUser?.uid,
+                                        onRefreshLoanReminders = { forceLoanId ->
+                                            LoanReminderScheduler.scheduleDailyReminderCheck(app)
+                                            CoroutineScope(Dispatchers.IO).launch {
+                                                LoanReminderScheduler.checkAndNotifyDueLoans(app, forceLoanId)
+                                            }
+                                        }
                                     )
                                 }
                             }
@@ -300,7 +309,9 @@ private fun SoThuChiApp(
     var settingsSignInError by remember { mutableStateOf<String?>(null) }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var showLoansInTransactions by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var showAddLoanSheet by remember { mutableStateOf(false) }
     var showScanBillSheet by remember { mutableStateOf(false) }
     var isScanningReceipt by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -500,7 +511,15 @@ private fun SoThuChiApp(
         }
     }
 
-    // Handle Widget / App Shortcut actions
+    // Schedule & check daily loan due-date notifications
+    LaunchedEffect(Unit) {
+        LoanReminderScheduler.scheduleDailyReminderCheck(context)
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            LoanReminderScheduler.checkAndNotifyDueLoans(context)
+        }
+    }
+
+    // Handle Widget / App Shortcut / Notification actions
     LaunchedEffect(launchAction) {
         when (launchAction) {
             DailyLimitWidgetProvider.ACTION_QUICK_ADD -> {
@@ -510,6 +529,11 @@ private fun SoThuChiApp(
             }
             DailyLimitWidgetProvider.ACTION_SCAN_RECEIPT -> {
                 photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                onConsumeLaunchAction()
+            }
+            LoanReminderScheduler.ACTION_OPEN_LOANS -> {
+                selectedTabIndex = MainTab.TRANSACTIONS.ordinal
+                showLoansInTransactions = true
                 onConsumeLaunchAction()
             }
         }
@@ -556,6 +580,10 @@ private fun SoThuChiApp(
         }
     }
 
+    BackHandler(enabled = selectedTabIndex == MainTab.TRANSACTIONS.ordinal && showLoansInTransactions) {
+        showLoansInTransactions = false
+    }
+
     AmbientGlassBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 640.dp
@@ -568,16 +596,27 @@ private fun SoThuChiApp(
                     if (selectedTabIndex == MainTab.HOME.ordinal || selectedTabIndex == MainTab.TRANSACTIONS.ordinal) {
                         FloatingActionButton(
                             onClick = {
-                                editingTx = null
-                                viewModel.clearReceiptPrefill()
-                                showAddSheet = true
+                                if (selectedTabIndex == MainTab.TRANSACTIONS.ordinal && showLoansInTransactions) {
+                                    showAddLoanSheet = true
+                                } else {
+                                    editingTx = null
+                                    viewModel.clearReceiptPrefill()
+                                    showAddSheet = true
+                                }
                             },
                             shape = CircleShape,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.testTag("fab_add_transaction")
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = "Thêm giao dịch")
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = if (selectedTabIndex == MainTab.TRANSACTIONS.ordinal && showLoansInTransactions) {
+                                    "Thêm khoản vay hoặc cho vay"
+                                } else {
+                                    "Thêm giao dịch"
+                                }
+                            )
                         }
                     }
                 },
@@ -769,7 +808,14 @@ private fun SoThuChiApp(
                             viewModel.clearReceiptPrefill()
                             showAddSheet = true
                         },
-                        onOpenAllTransactions = { selectedTabIndex = MainTab.TRANSACTIONS.ordinal },
+                        onOpenAllTransactions = {
+                            showLoansInTransactions = false
+                            selectedTabIndex = MainTab.TRANSACTIONS.ordinal
+                        },
+                        onOpenLoans = {
+                            showLoansInTransactions = true
+                            selectedTabIndex = MainTab.TRANSACTIONS.ordinal
+                        },
                         modifier = contentModifier
                     )
 
@@ -782,6 +828,16 @@ private fun SoThuChiApp(
                             showAddSheet = true
                         },
                         onDeleteTransaction = { viewModel.deleteTransaction(it) },
+                        showLoansSection = showLoansInTransactions,
+                        onSelectLoansSection = { showLoansInTransactions = it },
+                        onSaveLoan = { loan, createInitialTx -> viewModel.saveLoan(loan, createInitialTx) },
+                        onRecordLoanPayment = { loanId, payAmount, markPeriod, walletId, createTx ->
+                            viewModel.recordLoanPayment(loanId, payAmount, markPeriod, walletId, createTx)
+                        },
+                        onToggleLoanReminder = { loanId, enabled -> viewModel.toggleLoanReminder(loanId, enabled) },
+                        onDeleteLoan = { loanId -> viewModel.deleteLoan(loanId) },
+                        showAddLoanSheetExternal = showAddLoanSheet,
+                        onDismissAddLoanSheetExternal = { showAddLoanSheet = false },
                         modifier = contentModifier
                     )
 

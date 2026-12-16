@@ -183,3 +183,73 @@ data class TransactionWithDetails(
     )
     val category: CategoryEntity?
 )
+
+enum class LoanDirection(val labelVi: String) {
+    BORROW("Đi vay / Trả góp"),
+    LEND("Cho vay")
+}
+
+enum class LoanSourceType(val labelVi: String) {
+    PERSON("Người quen"),
+    BANK("Ngân hàng"),
+    QUICK_LOAN_WALLET("Ví vay nhanh")
+}
+
+enum class LoanStatus(val labelVi: String) {
+    ACTIVE("Đang theo dõi"),
+    COMPLETED("Đã tất toán")
+}
+
+@Entity(
+    tableName = "loans",
+    indices = [
+        Index(value = ["direction"]),
+        Index(value = ["status"]),
+        Index(value = ["next_due_date"])
+    ]
+)
+data class LoanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val direction: String = LoanDirection.BORROW.name, // BORROW | LEND
+    @ColumnInfo(name = "source_type") val sourceType: String = LoanSourceType.PERSON.name, // PERSON | BANK | QUICK_LOAN_WALLET
+    @ColumnInfo(name = "counterparty_name") val counterpartyName: String,
+    val title: String,
+    @ColumnInfo(name = "principal_amount") val principalAmount: Long,
+    @ColumnInfo(name = "monthly_fee") val monthlyFee: Long = 0L,
+    @ColumnInfo(name = "total_installments") val totalInstallments: Int = 1,
+    @ColumnInfo(name = "paid_installments") val paidInstallments: Int = 0,
+    @ColumnInfo(name = "paid_amount") val paidAmount: Long = 0L,
+    @ColumnInfo(name = "monthly_due_day") val monthlyDueDay: Int = 1,
+    @ColumnInfo(name = "start_date") val startDateMillis: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "next_due_date") val nextDueDateMillis: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "wallet_id") val walletId: Long? = null,
+    @ColumnInfo(name = "reminder_enabled") val reminderEnabled: Boolean = true,
+    @ColumnInfo(name = "reminder_days_before") val reminderDaysBefore: Int = 3,
+    val status: String = LoanStatus.ACTIVE.name,
+    val note: String = "",
+    @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis()
+)
+
+fun LoanEntity.totalMonthlyFeeAmount(): Long {
+    val months = totalInstallments.coerceAtLeast(1)
+    return monthlyFee.coerceAtLeast(0L) * months
+}
+
+fun LoanEntity.totalPayableAmount(): Long {
+    return (principalAmount.coerceAtLeast(0L) + totalMonthlyFeeAmount()).coerceAtLeast(0L)
+}
+
+fun LoanEntity.remainingAmount(): Long {
+    return (totalPayableAmount() - paidAmount.coerceAtLeast(0L)).coerceAtLeast(0L)
+}
+
+fun LoanEntity.monthlyInstallmentAmount(): Long {
+    if (status == LoanStatus.COMPLETED.name) return 0L
+    val rem = remainingAmount()
+    if (rem <= 0L) return 0L
+    val months = totalInstallments.coerceAtLeast(1)
+    val baseMonthlyPrincipal = principalAmount.coerceAtLeast(0L) / months
+    val plannedMonthly = (baseMonthlyPrincipal + monthlyFee.coerceAtLeast(0L)).coerceAtLeast(1L)
+    return minOf(plannedMonthly, rem)
+}
+

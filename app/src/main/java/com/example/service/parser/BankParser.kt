@@ -3,11 +3,20 @@ package com.example.service.parser
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.WalletType
 
+enum class BankAppGroup(val labelVi: String) {
+    MAJOR_BANK("Ngân hàng lớn"),
+    DIGITAL_BANK("Ngân hàng số"),
+    E_WALLET("Ví điện tử"),
+    CONSUMER_FINANCE("Tài chính & Trả góp")
+}
+
 data class SupportedBankApp(
     val displayName: String,
     val packageName: String,
     val walletType: WalletType,
-    val defaultColorHex: String
+    val defaultColorHex: String,
+    val group: BankAppGroup = BankAppGroup.MAJOR_BANK,
+    val subtitle: String = ""
 )
 
 data class ParsedBankTransaction(
@@ -255,30 +264,68 @@ class GenericVnBankParser(
 
 object BankParserRegistry {
     val supportedBanks: List<SupportedBankApp> = listOf(
-        SupportedBankApp("Vietcombank", "com.VCB", WalletType.BANK, "#006A4E"),
-        SupportedBankApp("Techcombank", "vn.com.techcombank.bb.app", WalletType.BANK, "#C8102E"),
-        SupportedBankApp("MB Bank", "com.mbmobile", WalletType.BANK, "#141ED2"),
-        SupportedBankApp("ACB", "mobile.acb.com.vn", WalletType.BANK, "#0055A5"),
-        SupportedBankApp("BIDV", "com.vnpay.bidv", WalletType.BANK, "#006B68"),
-        SupportedBankApp("VietinBank", "com.vietinbank.ipay", WalletType.BANK, "#005993"),
-        SupportedBankApp("TPBank", "com.tpb.mb.gprsandroid", WalletType.BANK, "#6D28D9"),
-        SupportedBankApp("VPBank", "com.vnpay.vpbankonline", WalletType.BANK, "#047857"),
-        SupportedBankApp("MoMo", "com.mservice.momotransfer", WalletType.E_WALLET, "#A50064"),
-        SupportedBankApp("ZaloPay", "vn.com.vng.zalopay", WalletType.E_WALLET, "#0068FF")
+        // Ngân hàng lớn (Big 4 & Top NHTMCP)
+        SupportedBankApp("Vietcombank", "com.VCB", WalletType.BANK, "#006A4E", BankAppGroup.MAJOR_BANK, "VCB Digibank"),
+        SupportedBankApp("BIDV", "com.vnpay.bidv", WalletType.BANK, "#006B68", BankAppGroup.MAJOR_BANK, "BIDV SmartBanking"),
+        SupportedBankApp("VietinBank", "com.vietinbank.ipay", WalletType.BANK, "#005993", BankAppGroup.MAJOR_BANK, "VietinBank iPay"),
+        SupportedBankApp("Agribank Plus", "com.vnpay.Agribank", WalletType.BANK, "#A51D2D", BankAppGroup.MAJOR_BANK, "Ngân hàng Nông nghiệp"),
+        SupportedBankApp("Techcombank", "vn.com.techcombank.bb.app", WalletType.BANK, "#C8102E", BankAppGroup.MAJOR_BANK, "Techcombank Mobile"),
+        SupportedBankApp("MB Bank", "com.mbmobile", WalletType.BANK, "#141ED2", BankAppGroup.MAJOR_BANK, "App MBBank"),
+        SupportedBankApp("ACB ONE", "mobile.acb.com.vn", WalletType.BANK, "#0055A5", BankAppGroup.MAJOR_BANK, "Ngân hàng Á Châu"),
+        SupportedBankApp("VPBank NEO", "com.vnpay.vpbankonline", WalletType.BANK, "#047857", BankAppGroup.MAJOR_BANK, "VPBank Online / NEO"),
+        SupportedBankApp("VPBank NEO+", "com.vpbank.neo", WalletType.BANK, "#047857", BankAppGroup.MAJOR_BANK, "VPBank NEO thế hệ mới"),
+        SupportedBankApp("TPBank", "com.tpb.mb.gprsandroid", WalletType.BANK, "#6D28D9", BankAppGroup.MAJOR_BANK, "TPBank Mobile"),
+        SupportedBankApp("Sacombank Pay", "com.sacombank.ewallet", WalletType.BANK, "#004B8D", BankAppGroup.MAJOR_BANK, "Ngân hàng Sài Gòn Thương Tín"),
+        SupportedBankApp("MyVIB", "com.vib.myvib2", WalletType.BANK, "#F97316", BankAppGroup.MAJOR_BANK, "Ngân hàng Quốc Tế VIB"),
+        SupportedBankApp("HDBank", "com.vnpay.hdbank", WalletType.BANK, "#B91C1C", BankAppGroup.MAJOR_BANK, "HDBank Mobile Banking"),
+        SupportedBankApp("SHB Mobile", "vn.shb.mbanking", WalletType.BANK, "#EA580C", BankAppGroup.MAJOR_BANK, "SHB Mobile / SAHA"),
+        SupportedBankApp("MSB mBank", "vn.com.msb.smartBanking", WalletType.BANK, "#D97706", BankAppGroup.MAJOR_BANK, "Ngân hàng Hàng Hải"),
+        SupportedBankApp("OCB OMNI", "vn.ocb.omni", WalletType.BANK, "#15803D", BankAppGroup.MAJOR_BANK, "Ngân hàng Phương Đông"),
+        SupportedBankApp("SeAMobile", "vn.com.seabank.seamobile", WalletType.BANK, "#DC2626", BankAppGroup.MAJOR_BANK, "Ngân hàng Đông Nam Á"),
+        SupportedBankApp("LPBank", "vn.com.lpb.lienviet24h", WalletType.BANK, "#B45309", BankAppGroup.MAJOR_BANK, "LPBank / LienViet24h"),
+        SupportedBankApp("Eximbank EDigi", "vn.com.eximbank.edigi", WalletType.BANK, "#0284C7", BankAppGroup.MAJOR_BANK, "Ngân hàng Xuất Nhập Khẩu"),
+        SupportedBankApp("Nam A Bank", "com.namabank.openbanking", WalletType.BANK, "#0369A1", BankAppGroup.MAJOR_BANK, "Open Banking Nam Á"),
+        SupportedBankApp("AB Ditizen", "com.vnpay.abbank", WalletType.BANK, "#0D9488", BankAppGroup.MAJOR_BANK, "Ngân hàng An Bình"),
+        SupportedBankApp("Shinhan SOL VN", "com.shinhan.global.vn.bank", WalletType.BANK, "#1D4ED8", BankAppGroup.MAJOR_BANK, "Shinhan Bank Việt Nam"),
+
+        // Ngân hàng số (Digital Banks)
+        SupportedBankApp("Cake by VPBank", "vn.vpbank.cake", WalletType.BANK, "#DB2777", BankAppGroup.DIGITAL_BANK, "Ngân hàng số Cake (VPBank)"),
+        SupportedBankApp("Timo Digital Bank", "vn.timo.mobile", WalletType.BANK, "#4F46E5", BankAppGroup.DIGITAL_BANK, "Ngân hàng số Timo (BVBank)"),
+        SupportedBankApp("TNEX", "vn.tnex.app", WalletType.BANK, "#0EA5E9", BankAppGroup.DIGITAL_BANK, "Ngân hàng số TNEX (MSB)"),
+
+        // Ví điện tử (E-Wallets)
+        SupportedBankApp("MoMo", "com.mservice.momotransfer", WalletType.E_WALLET, "#A50064", BankAppGroup.E_WALLET, "Ví MoMo & Ví Trả Sau"),
+        SupportedBankApp("ZaloPay", "vn.com.vng.zalopay", WalletType.E_WALLET, "#0068FF", BankAppGroup.E_WALLET, "Ví điện tử ZaloPay"),
+        SupportedBankApp("VNPAY", "vnpay.smartacccount", WalletType.E_WALLET, "#0284C7", BankAppGroup.E_WALLET, "Ví VNPAY & QR"),
+        SupportedBankApp("Viettel Money", "com.viettel.pay", WalletType.E_WALLET, "#E11D48", BankAppGroup.E_WALLET, "Hệ sinh thái Viettel Money"),
+        SupportedBankApp("ShopeePay", "com.shopeepay.vn", WalletType.E_WALLET, "#EA580C", BankAppGroup.E_WALLET, "Ví ShopeePay & SPayLater"),
+
+        // Tài chính tiêu dùng & Vay trả góp
+        SupportedBankApp("Home Credit", "vn.homecredit.hcvn", WalletType.CREDIT, "#DC2626", BankAppGroup.CONSUMER_FINANCE, "Trả góp & Thẻ Home Credit"),
+        SupportedBankApp("FE Online (FE Credit)", "com.fecredit.feonline", WalletType.CREDIT, "#16A34A", BankAppGroup.CONSUMER_FINANCE, "Tài chính VPBank SMBC"),
+        SupportedBankApp("HD SAISON", "vn.hdsaison.app", WalletType.CREDIT, "#B91C1C", BankAppGroup.CONSUMER_FINANCE, "Tài chính tiêu dùng HDBank"),
+        SupportedBankApp("Mcredit", "com.mcredit.app", WalletType.CREDIT, "#2563EB", BankAppGroup.CONSUMER_FINANCE, "MB Shinsei Finance"),
+        SupportedBankApp("Mirae Asset", "vn.mafc.mobileapp", WalletType.CREDIT, "#0369A1", BankAppGroup.CONSUMER_FINANCE, "Tài chính Mirae Asset VN"),
+        SupportedBankApp("iShinhan", "vn.com.shinhanfinance.ishinhan", WalletType.CREDIT, "#1D4ED8", BankAppGroup.CONSUMER_FINANCE, "Shinhan Finance Việt Nam"),
+        SupportedBankApp("Muadee by HDBank", "vn.com.hdbank.muadee", WalletType.CREDIT, "#E11D48", BankAppGroup.CONSUMER_FINANCE, "Mua trước trả sau HDBank"),
+        SupportedBankApp("Kredivo", "vn.kredivo.android", WalletType.CREDIT, "#F97316", BankAppGroup.CONSUMER_FINANCE, "Mua trước trả sau Kredivo")
     )
 
-    private val parsers: Map<String, BankParser> = mapOf(
-        "com.VCB" to VcbParser(),
-        "vn.com.techcombank.bb.app" to TechcombankParser(),
-        "com.mbmobile" to MbBankParser(),
-        "com.mservice.momotransfer" to MomoParser(),
-        "vn.com.vng.zalopay" to ZaloPayParser(),
-        "mobile.acb.com.vn" to GenericVnBankParser("mobile.acb.com.vn", "ACB"),
-        "com.vnpay.bidv" to GenericVnBankParser("com.vnpay.bidv", "BIDV"),
-        "com.vietinbank.ipay" to GenericVnBankParser("com.vietinbank.ipay", "VietinBank"),
-        "com.tpb.mb.gprsandroid" to GenericVnBankParser("com.tpb.mb.gprsandroid", "TPBank"),
-        "com.vnpay.vpbankonline" to GenericVnBankParser("com.vnpay.vpbankonline", "VPBank")
-    )
+    private val parsers: Map<String, BankParser> = buildMap {
+        put("com.VCB", VcbParser())
+        put("vn.com.techcombank.bb.app", TechcombankParser())
+        put("com.mbmobile", MbBankParser())
+        put("com.mservice.momotransfer", MomoParser())
+        put("vn.com.vng.zalopay", ZaloPayParser())
+        supportedBanks.forEach { bank ->
+            if (!containsKey(bank.packageName)) {
+                put(bank.packageName, GenericVnBankParser(bank.packageName, bank.displayName))
+            }
+        }
+        // Alias packages for bank app generations
+        put("vn.shb.saha", GenericVnBankParser("vn.shb.saha", "SHB SAHA"))
+        put("com.airpay.vn.app", GenericVnBankParser("com.airpay.vn.app", "ShopeePay"))
+    }
 
     fun isSupportedPackage(packageName: String): Boolean = parsers.containsKey(packageName)
 

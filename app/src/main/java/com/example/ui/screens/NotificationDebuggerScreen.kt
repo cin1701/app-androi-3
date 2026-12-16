@@ -83,7 +83,7 @@ fun NotificationDebuggerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Chưa ghi nhận thông báo ngân hàng nào.\nKhi có biến động số dư từ VCB, Techcombank, MB, MoMo..., nội dung gốc sẽ hiển thị tại đây để bạn kiểm tra.",
+                    text = "Chưa ghi nhận thông báo ngân hàng nào.\nKhi có biến động số dư từ VCB, BIDV, VietinBank, Agribank, Techcombank, MB, MoMo hoặc hơn 38 app tài chính..., nội dung gốc sẽ hiển thị tại đây để bạn kiểm tra.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

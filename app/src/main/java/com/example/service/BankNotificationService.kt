@@ -222,7 +222,11 @@ class BankNotificationService : NotificationListenerService() {
                 initialBalance = 0L,
                 linkedPackageName = bankInfo.packageName,
                 accountSuffix = suffix,
-                iconName = if (bankInfo.walletType.name == "E_WALLET") "smartphone" else "account_balance",
+                iconName = when (bankInfo.walletType) {
+                    com.example.data.local.entity.WalletType.E_WALLET -> "smartphone"
+                    com.example.data.local.entity.WalletType.CREDIT -> "credit_card"
+                    else -> "account_balance"
+                },
                 colorHex = bankInfo.defaultColorHex
             )
             val newId = repo.saveWallet(newWallet)

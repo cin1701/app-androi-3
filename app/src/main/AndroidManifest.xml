@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <intent>
@@ -58,6 +60,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/daily_limit_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".service.LoanReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.example.ACTION_CHECK_LOAN_REMINDERS" />
+            </intent-filter>
         </receiver>
 
         <provider

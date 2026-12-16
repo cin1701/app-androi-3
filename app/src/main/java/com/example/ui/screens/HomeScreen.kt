@@ -74,8 +74,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.entity.CategoryType
+import com.example.data.local.entity.LoanDirection
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
+import com.example.data.local.entity.monthlyInstallmentAmount
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSurface
 import com.example.ui.components.TransactionItemRow
@@ -104,6 +106,7 @@ fun HomeScreen(
     onOpenNotificationSettings: () -> Unit,
     onOpenTransactionDetail: (TransactionWithDetails) -> Unit,
     onOpenAllTransactions: () -> Unit,
+    onOpenLoans: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var quickInput by remember { mutableStateOf("") }
@@ -327,6 +330,81 @@ fun HomeScreen(
                         modifier = Modifier.testTag("home_set_budget_button")
                     ) {
                         Text(if (uiState.monthlyBudgetLimit > 0L) "Sửa" else "Đặt ngay")
+                    }
+                }
+            }
+        }
+
+        // 2b. Loans & Installment Reminders Card
+        item {
+            val dueLoans = uiState.dueSoonLoans
+            val hasAlert = dueLoans.isNotEmpty()
+            val topDue = dueLoans.firstOrNull()
+            GlassCard(
+                cornerRadius = 22.dp,
+                accentBorderColor = if (hasAlert) WarningAmber else null,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenLoans)
+                    .testTag("home_loans_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (hasAlert) "Nhắc hạn vay & trả góp (${dueLoans.size})" else "Vay, Cho vay & Trả góp",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasAlert) WarningAmber else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (topDue != null) {
+                            val daysLeft = Formatters.daysUntilDue(topDue.nextDueDateMillis)
+                            val dueTag = when {
+                                daysLeft < 0 -> "Quá hạn ${-daysLeft} ngày"
+                                daysLeft == 0 -> "Đến hạn hôm nay"
+                                else -> "Còn $daysLeft ngày"
+                            }
+                            val actionWord = if (topDue.direction == LoanDirection.BORROW.name) "Trả" else "Thu"
+                            Text(
+                                text = "$dueTag: $actionWord ${if (uiState.hideBalances) "••••" else Formatters.formatCompactVnd(topDue.monthlyInstallmentAmount())} (${topDue.title} - ${topDue.counterpartyName})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (uiState.totalBorrowedRemaining > 0L || uiState.totalLentRemaining > 0L) {
+                            Text(
+                                text = if (uiState.hideBalances) {
+                                    "Đang theo dõi các khoản vay & cho vay"
+                                } else {
+                                    "Đang vay ${Formatters.formatCompactVnd(uiState.totalBorrowedRemaining)} • Cho vay ${Formatters.formatCompactVnd(uiState.totalLentRemaining)}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = "Theo dõi vay người quen, ngân hàng, ví vay nhanh & phí hàng tháng",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenLoans,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.testTag("home_open_loans_button")
+                    ) {
+                        Text("Quản lý")
                     }
                 }
             }

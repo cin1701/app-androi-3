@@ -76,6 +76,50 @@ object Formatters {
         return SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).format(Date(timeMillis))
     }
 
+    fun formatDateShort(timeMillis: Long): String {
+        return SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date(timeMillis))
+    }
+
+    fun computeNextDueDateMillis(dueDay: Int, fromTimeMillis: Long = System.currentTimeMillis()): Long {
+        val clampedDay = dueDay.coerceIn(1, 31)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = fromTimeMillis
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+        if (currentDay > clampedDay) {
+            cal.add(Calendar.MONTH, 1)
+        }
+        val maxDay = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        cal.set(Calendar.DAY_OF_MONTH, clampedDay.coerceAtMost(maxDay))
+        return cal.timeInMillis
+    }
+
+    fun advanceMonthKeepingDay(currentDueMillis: Long, monthlyDueDay: Int): Long {
+        val clampedDay = monthlyDueDay.coerceIn(1, 31)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = currentDueMillis
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, 1)
+            val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(Calendar.DAY_OF_MONTH, clampedDay.coerceAtMost(maxDay))
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    fun daysUntilDue(dueDateMillis: Long, nowMillis: Long = System.currentTimeMillis()): Int {
+        val dueStart = dayBucketStart(dueDateMillis)
+        val todayStart = dayBucketStart(nowMillis)
+        return ((dueStart - todayStart) / 86_400_000L).toInt()
+    }
+
     fun monthDateRange(monthYear: String): Pair<Long, Long> {
         val parts = monthYear.split("-")
         val year = parts.getOrNull(0)?.toIntOrNull() ?: Calendar.getInstance().get(Calendar.YEAR)

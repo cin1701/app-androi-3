@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.AutoRuleDao
 import com.example.data.local.dao.BudgetDao
 import com.example.data.local.dao.CategoryDao
+import com.example.data.local.dao.LoanDao
 import com.example.data.local.dao.NotificationLogDao
 import com.example.data.local.dao.TransactionDao
 import com.example.data.local.dao.WalletDao
@@ -15,6 +17,7 @@ import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CategoryType
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.NotificationLogEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.WalletEntity
@@ -30,9 +33,10 @@ import kotlinx.coroutines.launch
         TransactionEntity::class,
         BudgetEntity::class,
         AutoRuleEntity::class,
-        NotificationLogEntity::class
+        NotificationLogEntity::class,
+        LoanEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -42,10 +46,44 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun budgetDao(): BudgetDao
     abstract fun autoRuleDao(): AutoRuleDao
     abstract fun notificationLogDao(): NotificationLogDao
+    abstract fun loanDao(): LoanDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `loans` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `direction` TEXT NOT NULL,
+                        `source_type` TEXT NOT NULL,
+                        `counterparty_name` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `principal_amount` INTEGER NOT NULL,
+                        `monthly_fee` INTEGER NOT NULL,
+                        `total_installments` INTEGER NOT NULL,
+                        `paid_installments` INTEGER NOT NULL,
+                        `paid_amount` INTEGER NOT NULL,
+                        `monthly_due_day` INTEGER NOT NULL,
+                        `start_date` INTEGER NOT NULL,
+                        `next_due_date` INTEGER NOT NULL,
+                        `wallet_id` INTEGER,
+                        `reminder_enabled` INTEGER NOT NULL,
+                        `reminder_days_before` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_loans_direction` ON `loans` (`direction`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_loans_status` ON `loans` (`status`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_loans_next_due_date` ON `loans` (`next_due_date`)")
+            }
+        }
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -59,6 +97,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "so_thu_chi.db"
             )
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

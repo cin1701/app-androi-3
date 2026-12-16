@@ -190,3 +190,85 @@ test("Cross-user isolation blocks Bob from reading or modifying Alice's data", a
   );
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("wallets").doc("wallet_1").delete());
 });
+
+test("Owner can create, update, list, and delete valid loans with monthly installment fee, while invalid loans and cross-user access fail", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const created = new Date(Date.now() - 5000);
+
+  // Unauthenticated cannot read or write loans
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("loans").get());
+
+  // Valid loan create
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_1").set({
+      userId: ALICE_UID,
+      localId: 1,
+      direction: "BORROW",
+      sourceType: "QUICK_LOAN_WALLET",
+      counterpartyName: "MoMo Ví Trả Sau",
+      title: "Mua điện thoại trả góp",
+      principalAmount: 12000000,
+      monthlyFee: 180000,
+      totalInstallments: 12,
+      paidInstallments: 0,
+      paidAmount: 0,
+      monthlyDueDay: 15,
+      startDateMillis: Date.now() - 10000,
+      nextDueDateMillis: Date.now() + 86400000 * 10,
+      walletLocalId: 1,
+      reminderEnabled: true,
+      reminderDaysBefore: 3,
+      status: "ACTIVE",
+      note: "Trả góp 12 tháng",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid update (payment + reminder)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_1").update({
+      paidInstallments: 1,
+      paidAmount: 1180000,
+      reminderEnabled: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject invalid sourceType or negative monthlyFee
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_bad").set({
+      userId: ALICE_UID,
+      localId: 2,
+      direction: "BORROW",
+      sourceType: "UNKNOWN_TYPE",
+      counterpartyName: "Test",
+      title: "Bad loan",
+      principalAmount: 1000000,
+      monthlyFee: -500,
+      totalInstallments: 6,
+      paidInstallments: 0,
+      paidAmount: 0,
+      monthlyDueDay: 5,
+      startDateMillis: Date.now(),
+      nextDueDateMillis: Date.now(),
+      reminderEnabled: true,
+      reminderDaysBefore: 3,
+      status: "ACTIVE",
+      note: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_1").delete());
+
+  // Owner can list & delete
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("loans").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("loans").doc("l_1").delete());
+});
+

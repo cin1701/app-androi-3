@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -23,19 +25,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Warning
@@ -46,10 +52,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -67,13 +75,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.WalletEntity
 import com.example.data.local.entity.WalletType
+import com.example.service.parser.BankAppGroup
 import com.example.service.parser.BankParserRegistry
+import com.example.service.parser.SupportedBankApp
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GlassSurface
+import com.example.ui.components.glassContainerColor
 import com.example.ui.components.glassInnerContainerColor
 import com.example.ui.components.iconForName
 import com.example.ui.components.parseHexColor
@@ -269,8 +281,11 @@ internal fun AccountSectionContent(
 internal fun WalletsSectionContent(
     uiState: MainUiState,
     onAddWallet: () -> Unit,
-    onEditWallet: (WalletEntity) -> Unit
+    onEditWallet: (WalletEntity) -> Unit,
+    onSaveWallet: (WalletEntity) -> Unit
 ) {
+    var showDirectorySheet by remember { mutableStateOf(false) }
+
     GlassCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -285,12 +300,71 @@ internal fun WalletsSectionContent(
             OutlinedButton(
                 onClick = onAddWallet,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("add_wallet_button"),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("add_wallet_button"),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("Thêm ví")
+            }
+        }
+
+        Spacer(modifier = Modifier.size(10.dp))
+
+        GlassSurface(
+            cornerRadius = 16.dp,
+            tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f),
+            shadowElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { showDirectorySheet = true }
+                .testTag("open_bank_directory_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountBalance,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Danh bạ ${BankParserRegistry.supportedBanks.size} app tài chính phổ biến",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Ngân hàng lớn, ngân hàng số, ví điện tử & tài chính tiêu dùng",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Mở danh bạ app tài chính",
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
         }
 
@@ -354,6 +428,264 @@ internal fun WalletsSectionContent(
                             style = MaterialTheme.typography.titleSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDirectorySheet) {
+        PopularFinancialAppsSheet(
+            linkedPackages = uiState.activeWallets.mapNotNull { it.linkedPackageName }.toSet(),
+            onAddBankApp = { app ->
+                val iconName = when (app.walletType) {
+                    WalletType.CASH -> "payments"
+                    WalletType.BANK -> "account_balance"
+                    WalletType.E_WALLET -> "smartphone"
+                    WalletType.CREDIT -> "credit_card"
+                }
+                onSaveWallet(
+                    WalletEntity(
+                        id = 0L,
+                        name = app.displayName,
+                        type = app.walletType.name,
+                        balance = 0L,
+                        initialBalance = 0L,
+                        linkedPackageName = app.packageName,
+                        accountSuffix = null,
+                        iconName = iconName,
+                        colorHex = app.defaultColorHex,
+                        isArchived = false
+                    )
+                )
+            },
+            onDismiss = { showDirectorySheet = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PopularFinancialAppsSheet(
+    linkedPackages: Set<String>,
+    onAddBankApp: (SupportedBankApp) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var selectedGroup by remember { mutableStateOf<BankAppGroup?>(null) }
+
+    val filteredApps = remember(query, selectedGroup) {
+        val q = query.trim().lowercase()
+        BankParserRegistry.supportedBanks.filter { app ->
+            val groupMatch = selectedGroup == null || app.group == selectedGroup
+            val queryMatch = q.isEmpty() ||
+                app.displayName.lowercase().contains(q) ||
+                app.subtitle.lowercase().contains(q) ||
+                app.packageName.lowercase().contains(q)
+            groupMatch && queryMatch
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = glassContainerColor(alphaOverride = 0.96f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "App tài chính phổ biến",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Chọn nhanh để thêm ví & tự động đọc thông báo (${BankParserRegistry.supportedBanks.size} app)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("close_bank_directory_button")
+                ) {
+                    Text("Xong")
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Tìm Vietcombank, BIDV, Cake, MoMo, FE Credit...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Xóa tìm kiếm")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("bank_directory_search_input")
+            )
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedGroup == null,
+                        onClick = { selectedGroup = null },
+                        label = { Text("Tất cả (${BankParserRegistry.supportedBanks.size})") },
+                        modifier = Modifier.testTag("bank_group_all")
+                    )
+                }
+                items(BankAppGroup.entries, key = { it.name }) { group ->
+                    val count = remember(group) { BankParserRegistry.supportedBanks.count { it.group == group } }
+                    FilterChip(
+                        selected = selectedGroup == group,
+                        onClick = { selectedGroup = if (selectedGroup == group) null else group },
+                        label = { Text("${group.labelVi} ($count)") },
+                        modifier = Modifier.testTag("bank_group_${group.name.lowercase()}")
+                    )
+                }
+            }
+
+            if (filteredApps.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Không tìm thấy ứng dụng phù hợp với \"$query\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp)
+                ) {
+                    items(filteredApps, key = { it.packageName }) { app ->
+                        val color = parseHexColor(app.defaultColorHex)
+                        val isLinked = app.packageName in linkedPackages
+                        val iconName = when (app.walletType) {
+                            WalletType.CASH -> "payments"
+                            WalletType.BANK -> "account_balance"
+                            WalletType.E_WALLET -> "smartphone"
+                            WalletType.CREDIT -> "credit_card"
+                        }
+                        GlassSurface(
+                            cornerRadius = 16.dp,
+                            tintColor = glassInnerContainerColor(),
+                            shadowElevation = 0.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(color.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = iconForName(iconName),
+                                        contentDescription = app.displayName,
+                                        tint = color,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = app.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val desc = if (app.subtitle.isNotBlank()) {
+                                        "${app.group.labelVi} • ${app.subtitle}"
+                                    } else {
+                                        app.group.labelVi
+                                    }
+                                    Text(
+                                        text = desc,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isLinked) {
+                                    Surface(
+                                        color = IncomeGreen.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, IncomeGreen.copy(alpha = 0.35f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Đã thêm ví",
+                                                tint = IncomeGreen,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Đã thêm",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = IncomeGreen
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    FilledTonalButton(
+                                        onClick = { onAddBankApp(app) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("quick_add_bank_${app.packageName}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Thêm")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -487,6 +819,13 @@ internal fun AutomationSectionContent(
                     color = if (isNotificationAccessEnabled) IncomeGreen else WarningAmber
                 )
             }
+
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+                text = "Hỗ trợ tự động đọc ${BankParserRegistry.supportedBanks.size} ứng dụng ngân hàng lớn, ngân hàng số, ví điện tử và tài chính tiêu dùng.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Spacer(modifier = Modifier.size(12.dp))
 
@@ -897,7 +1236,7 @@ internal fun WalletEditDialog(
                         )
                         BankParserRegistry.supportedBanks.forEach { bank ->
                             DropdownMenuItem(
-                                text = { Text("${bank.displayName} (${bank.packageName})") },
+                                text = { Text("${bank.displayName} • ${bank.group.labelVi}") },
                                 onClick = {
                                     selectedPackage = bank.packageName
                                     if (name.isBlank()) name = bank.displayName

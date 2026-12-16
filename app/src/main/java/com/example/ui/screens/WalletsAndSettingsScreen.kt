@@ -364,7 +364,8 @@ fun WalletsAndSettingsScreen(
                                 onEditWallet = { wallet ->
                                     editingWallet = wallet
                                     showWalletDialog = true
-                                }
+                                },
+                                onSaveWallet = onSaveWallet
                             )
 
                             SettingsSection.BUDGETS -> BudgetsSectionContent(

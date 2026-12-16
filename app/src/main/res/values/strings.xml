@@ -15,4 +15,6 @@
     <string name="voice_waveform_recording_badge">Đang ghi âm</string>
     <string name="voice_waveform_analyzing_voice">AI đang phân tích giọng nói…</string>
     <string name="voice_waveform_analyzing_text">AI đang phân tích giao dịch…</string>
+    <string name="loan_reminder_channel_name">Nhắc nhở vay &amp; trả góp</string>
+    <string name="loan_reminder_channel_desc">Thông báo nhắc hạn đóng trả góp, trả nợ và thu hồi khoản cho vay</string>
 </resources>

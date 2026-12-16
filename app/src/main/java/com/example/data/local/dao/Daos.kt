@@ -10,6 +10,7 @@ import androidx.room.Update
 import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.NotificationLogEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionType
@@ -190,3 +191,34 @@ interface NotificationLogDao {
     @Query("DELETE FROM notification_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface LoanDao {
+    @Query("SELECT * FROM loans ORDER BY status ASC, next_due_date ASC, id DESC")
+    fun observeAllLoans(): Flow<List<LoanEntity>>
+
+    @Query("SELECT * FROM loans ORDER BY id ASC")
+    suspend fun getAllLoansOnce(): List<LoanEntity>
+
+    @Query("SELECT * FROM loans WHERE status = 'ACTIVE' AND reminder_enabled = 1 ORDER BY next_due_date ASC")
+    suspend fun getActiveReminderLoansOnce(): List<LoanEntity>
+
+    @Query("SELECT * FROM loans WHERE id = :id LIMIT 1")
+    suspend fun getLoanById(id: Long): LoanEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLoan(loan: LoanEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(loans: List<LoanEntity>)
+
+    @Update
+    suspend fun updateLoan(loan: LoanEntity)
+
+    @Query("DELETE FROM loans WHERE id = :id")
+    suspend fun deleteLoanById(id: Long)
+
+    @Query("DELETE FROM loans")
+    suspend fun deleteAll()
+}
+

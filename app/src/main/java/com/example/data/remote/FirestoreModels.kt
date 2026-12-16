@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.WalletEntity
 import com.google.firebase.Timestamp
@@ -144,6 +145,55 @@ data class RemoteAutoRule(
     )
 }
 
+@Keep
+@IgnoreExtraProperties
+data class RemoteLoan(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val localId: Long = 0L,
+    val direction: String = "BORROW",
+    val sourceType: String = "PERSON",
+    val counterpartyName: String = "",
+    val title: String = "",
+    val principalAmount: Long = 0L,
+    val monthlyFee: Long = 0L,
+    val totalInstallments: Int = 1,
+    val paidInstallments: Int = 0,
+    val paidAmount: Long = 0L,
+    val monthlyDueDay: Int = 1,
+    val startDateMillis: Long = 0L,
+    val nextDueDateMillis: Long = 0L,
+    val walletLocalId: Long? = null,
+    val reminderEnabled: Boolean = true,
+    val reminderDaysBefore: Int = 3,
+    val status: String = "ACTIVE",
+    val note: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toEntity(): LoanEntity = LoanEntity(
+        id = localId,
+        direction = direction,
+        sourceType = sourceType,
+        counterpartyName = counterpartyName,
+        title = title,
+        principalAmount = principalAmount,
+        monthlyFee = monthlyFee,
+        totalInstallments = totalInstallments,
+        paidInstallments = paidInstallments,
+        paidAmount = paidAmount,
+        monthlyDueDay = monthlyDueDay,
+        startDateMillis = startDateMillis,
+        nextDueDateMillis = nextDueDateMillis,
+        walletId = walletLocalId,
+        reminderEnabled = reminderEnabled,
+        reminderDaysBefore = reminderDaysBefore,
+        status = status,
+        note = note,
+        createdAt = createdAt?.toDate()?.time ?: System.currentTimeMillis()
+    )
+}
+
 @Suppress("UNCHECKED_CAST")
 internal fun WalletEntity.toFirestoreCreateMap(userId: String): Map<String, Any> = mapOf(
     "userId" to userId,
@@ -266,3 +316,51 @@ internal fun AutoRuleEntity.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
     "priority" to priority.coerceAtLeast(0),
     "updatedAt" to FieldValue.serverTimestamp()
 )
+
+@Suppress("UNCHECKED_CAST")
+internal fun LoanEntity.toFirestoreCreateMap(userId: String): Map<String, Any> = mapOf(
+    "userId" to userId,
+    "localId" to id,
+    "direction" to direction,
+    "sourceType" to sourceType,
+    "counterpartyName" to counterpartyName.take(100),
+    "title" to title.take(120),
+    "principalAmount" to principalAmount.coerceAtLeast(1L),
+    "monthlyFee" to monthlyFee.coerceAtLeast(0L),
+    "totalInstallments" to totalInstallments.coerceIn(1, 600),
+    "paidInstallments" to paidInstallments.coerceIn(0, 600),
+    "paidAmount" to paidAmount.coerceAtLeast(0L),
+    "monthlyDueDay" to monthlyDueDay.coerceIn(1, 31),
+    "startDateMillis" to startDateMillis.coerceAtLeast(0L),
+    "nextDueDateMillis" to nextDueDateMillis.coerceAtLeast(0L),
+    "walletLocalId" to walletId?.takeIf { it >= 0L },
+    "reminderEnabled" to reminderEnabled,
+    "reminderDaysBefore" to reminderDaysBefore.coerceIn(0, 30),
+    "status" to status,
+    "note" to note.take(500),
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+).filterValues { it != null } as Map<String, Any>
+
+@Suppress("UNCHECKED_CAST")
+internal fun LoanEntity.toFirestoreUpdateMap(): Map<String, Any> = mapOf(
+    "direction" to direction,
+    "sourceType" to sourceType,
+    "counterpartyName" to counterpartyName.take(100),
+    "title" to title.take(120),
+    "principalAmount" to principalAmount.coerceAtLeast(1L),
+    "monthlyFee" to monthlyFee.coerceAtLeast(0L),
+    "totalInstallments" to totalInstallments.coerceIn(1, 600),
+    "paidInstallments" to paidInstallments.coerceIn(0, 600),
+    "paidAmount" to paidAmount.coerceAtLeast(0L),
+    "monthlyDueDay" to monthlyDueDay.coerceIn(1, 31),
+    "startDateMillis" to startDateMillis.coerceAtLeast(0L),
+    "nextDueDateMillis" to nextDueDateMillis.coerceAtLeast(0L),
+    "walletLocalId" to walletId?.takeIf { it >= 0L },
+    "reminderEnabled" to reminderEnabled,
+    "reminderDaysBefore" to reminderDaysBefore.coerceIn(0, 30),
+    "status" to status,
+    "note" to note.take(500),
+    "updatedAt" to FieldValue.serverTimestamp()
+).filterValues { it != null } as Map<String, Any>
+

@@ -5,12 +5,18 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.LoanDirection
+import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.LoanStatus
 import com.example.data.local.entity.NotificationLogEntity
 import com.example.data.local.entity.TransactionEntity
+import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
 import com.example.data.local.entity.WalletEntity
+import com.example.data.local.entity.totalPayableAmount
+import com.example.util.Formatters
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,6 +28,7 @@ class ExpenseRepository(private val db: AppDatabase) {
     private val budgetDao = db.budgetDao()
     private val autoRuleDao = db.autoRuleDao()
     private val notificationLogDao = db.notificationLogDao()
+    private val loanDao = db.loanDao()
 
     val activeWallets: Flow<List<WalletEntity>> = walletDao.observeActiveWallets()
     val allWallets: Flow<List<WalletEntity>> = walletDao.observeAllWallets()
@@ -30,6 +37,7 @@ class ExpenseRepository(private val db: AppDatabase) {
     val pendingTransactions: Flow<List<TransactionWithDetails>> = transactionDao.observePendingTransactions()
     val autoRules: Flow<List<AutoRuleEntity>> = autoRuleDao.observeRules()
     val notificationLogs: Flow<List<NotificationLogEntity>> = notificationLogDao.observeRecentLogs()
+    val loans: Flow<List<LoanEntity>> = loanDao.observeAllLoans()
 
     fun observeBudgets(monthYear: String): Flow<List<BudgetEntity>> = budgetDao.observeBudgetsForMonth(monthYear)
 
@@ -107,6 +115,135 @@ class ExpenseRepository(private val db: AppDatabase) {
     suspend fun saveAutoRule(rule: AutoRuleEntity): Long = autoRuleDao.insertRule(rule)
 
     suspend fun deleteAutoRule(id: Long) = autoRuleDao.deleteRuleById(id)
+
+    suspend fun saveLoan(
+        loan: LoanEntity,
+        createInitialWalletTx: Boolean
+    ): Pair<LoanEntity, TransactionEntity?> {
+        require(loan.principalAmount > 0L) { "Số tiền gốc phải lớn hơn 0" }
+        require(loan.counterpartyName.isNotBlank()) { "Tên đối tác không được để trống" }
+        require(loan.title.isNotBlank()) { "Tên khoản vay không được để trống" }
+
+        return db.withTransaction {
+            val savedLoan: LoanEntity
+            var createdTx: TransactionEntity? = null
+
+            if (loan.id == 0L) {
+                val newId = loanDao.insertLoan(loan)
+                savedLoan = loan.copy(id = newId)
+                if (createInitialWalletTx && loan.walletId != null) {
+                    val txType = if (loan.direction == LoanDirection.BORROW.name) {
+                        TransactionType.INCOME
+                    } else {
+                        TransactionType.EXPENSE
+                    }
+                    val notePrefix = if (loan.direction == LoanDirection.BORROW.name) {
+                        "Nhận tiền vay"
+                    } else {
+                        "Giải ngân cho vay"
+                    }
+                    val rawTx = TransactionEntity(
+                        amount = loan.principalAmount,
+                        type = txType.name,
+                        walletId = loan.walletId,
+                        categoryId = null,
+                        note = "$notePrefix: ${loan.title} (${loan.counterpartyName})",
+                        transactionDate = loan.startDateMillis,
+                        source = TransactionSource.MANUAL.name,
+                        status = TransactionStatus.CONFIRMED.name
+                    )
+                    val txId = transactionDao.insertRaw(rawTx)
+                    createdTx = rawTx.copy(id = txId)
+                    applyBalanceEffect(createdTx, reverse = false)
+                }
+            } else {
+                loanDao.updateLoan(loan)
+                savedLoan = loan
+            }
+            savedLoan to createdTx
+        }
+    }
+
+    suspend fun recordLoanPayment(
+        loanId: Long,
+        paymentAmount: Long,
+        markInstallmentPaid: Boolean,
+        walletId: Long?,
+        createWalletTx: Boolean
+    ): Pair<LoanEntity, TransactionEntity?>? {
+        require(paymentAmount > 0L) { "Số tiền thanh toán phải lớn hơn 0" }
+        return db.withTransaction {
+            val existing = loanDao.getLoanById(loanId) ?: return@withTransaction null
+            val totalPayable = existing.totalPayableAmount()
+            val newPaidAmount = (existing.paidAmount + paymentAmount).coerceAtMost(totalPayable)
+            val newPaidInstallments = if (markInstallmentPaid) {
+                (existing.paidInstallments + 1).coerceAtMost(existing.totalInstallments.coerceAtLeast(1))
+            } else {
+                existing.paidInstallments
+            }
+            val isCompleted = newPaidAmount >= totalPayable ||
+                (existing.totalInstallments > 1 && newPaidInstallments >= existing.totalInstallments)
+            val nextStatus = if (isCompleted) LoanStatus.COMPLETED.name else LoanStatus.ACTIVE.name
+            val nextDue = if (isCompleted) {
+                existing.nextDueDateMillis
+            } else {
+                Formatters.advanceMonthKeepingDay(existing.nextDueDateMillis, existing.monthlyDueDay)
+            }
+
+            val updatedLoan = existing.copy(
+                paidAmount = newPaidAmount,
+                paidInstallments = newPaidInstallments,
+                nextDueDateMillis = nextDue,
+                status = nextStatus
+            )
+            loanDao.updateLoan(updatedLoan)
+
+            var createdTx: TransactionEntity? = null
+            if (createWalletTx && walletId != null) {
+                val txType = if (existing.direction == LoanDirection.BORROW.name) {
+                    TransactionType.EXPENSE
+                } else {
+                    TransactionType.INCOME
+                }
+                val actionLabel = if (existing.direction == LoanDirection.BORROW.name) {
+                    "Trả góp/Trả nợ"
+                } else {
+                    "Thu nợ"
+                }
+                val periodText = if (existing.totalInstallments > 1) {
+                    " kỳ $newPaidInstallments/${existing.totalInstallments}"
+                } else ""
+                val rawTx = TransactionEntity(
+                    amount = paymentAmount,
+                    type = txType.name,
+                    walletId = walletId,
+                    categoryId = null,
+                    note = "$actionLabel$periodText: ${existing.title} (${existing.counterpartyName})",
+                    transactionDate = System.currentTimeMillis(),
+                    source = TransactionSource.MANUAL.name,
+                    status = TransactionStatus.CONFIRMED.name
+                )
+                val txId = transactionDao.insertRaw(rawTx)
+                createdTx = rawTx.copy(id = txId)
+                applyBalanceEffect(createdTx, reverse = false)
+            }
+
+            updatedLoan to createdTx
+        }
+    }
+
+    suspend fun toggleLoanReminder(loanId: Long, enabled: Boolean): LoanEntity? {
+        return db.withTransaction {
+            val existing = loanDao.getLoanById(loanId) ?: return@withTransaction null
+            val updated = existing.copy(reminderEnabled = enabled)
+            loanDao.updateLoan(updated)
+            updated
+        }
+    }
+
+    suspend fun deleteLoan(loanId: Long) {
+        loanDao.deleteLoanById(loanId)
+    }
 
     suspend fun clearNotificationLogs() = notificationLogDao.clearAll()
 
@@ -190,10 +327,11 @@ class ExpenseRepository(private val db: AppDatabase) {
         val transactions = transactionDao.getAllTransactionsOnce()
         val budgets = budgetDao.getAllBudgetsOnce()
         val rules = autoRuleDao.getAllRulesOnce()
+        val loansList = loanDao.getAllLoansOnce()
 
         val root = JSONObject().apply {
             put("app", "SoThuChi")
-            put("schemaVersion", 1)
+            put("schemaVersion", 2)
             put("exportedAt", System.currentTimeMillis())
 
             put("wallets", JSONArray().apply {
@@ -264,6 +402,32 @@ class ExpenseRepository(private val db: AppDatabase) {
                         put("keyword", r.keyword)
                         put("categoryId", r.categoryId)
                         put("priority", r.priority)
+                    })
+                }
+            })
+
+            put("loans", JSONArray().apply {
+                loansList.forEach { l ->
+                    put(JSONObject().apply {
+                        put("id", l.id)
+                        put("direction", l.direction)
+                        put("sourceType", l.sourceType)
+                        put("counterpartyName", l.counterpartyName)
+                        put("title", l.title)
+                        put("principalAmount", l.principalAmount)
+                        put("monthlyFee", l.monthlyFee)
+                        put("totalInstallments", l.totalInstallments)
+                        put("paidInstallments", l.paidInstallments)
+                        put("paidAmount", l.paidAmount)
+                        put("monthlyDueDay", l.monthlyDueDay)
+                        put("startDateMillis", l.startDateMillis)
+                        put("nextDueDateMillis", l.nextDueDateMillis)
+                        put("walletId", l.walletId ?: JSONObject.NULL)
+                        put("reminderEnabled", l.reminderEnabled)
+                        put("reminderDaysBefore", l.reminderDaysBefore)
+                        put("status", l.status)
+                        put("note", l.note)
+                        put("createdAt", l.createdAt)
                     })
                 }
             })
@@ -364,10 +528,40 @@ class ExpenseRepository(private val db: AppDatabase) {
             )
         }
 
+        val loans = mutableListOf<LoanEntity>()
+        val lArr = root.optJSONArray("loans") ?: JSONArray()
+        for (i in 0 until lArr.length()) {
+            val o = lArr.getJSONObject(i)
+            loans.add(
+                LoanEntity(
+                    id = o.getLong("id"),
+                    direction = o.optString("direction", LoanDirection.BORROW.name),
+                    sourceType = o.optString("sourceType", "PERSON"),
+                    counterpartyName = o.getString("counterpartyName"),
+                    title = o.getString("title"),
+                    principalAmount = o.getLong("principalAmount"),
+                    monthlyFee = o.optLong("monthlyFee", 0L),
+                    totalInstallments = o.optInt("totalInstallments", 1),
+                    paidInstallments = o.optInt("paidInstallments", 0),
+                    paidAmount = o.optLong("paidAmount", 0L),
+                    monthlyDueDay = o.optInt("monthlyDueDay", 1),
+                    startDateMillis = o.optLong("startDateMillis", System.currentTimeMillis()),
+                    nextDueDateMillis = o.optLong("nextDueDateMillis", System.currentTimeMillis()),
+                    walletId = if (o.isNull("walletId")) null else o.getLong("walletId"),
+                    reminderEnabled = o.optBoolean("reminderEnabled", true),
+                    reminderDaysBefore = o.optInt("reminderDaysBefore", 3),
+                    status = o.optString("status", LoanStatus.ACTIVE.name),
+                    note = o.optString("note", ""),
+                    createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+
         db.withTransaction {
             transactionDao.deleteAll()
             budgetDao.deleteAll()
             autoRuleDao.deleteAll()
+            loanDao.deleteAll()
             categoryDao.deleteAll()
             walletDao.deleteAll()
 
@@ -376,6 +570,7 @@ class ExpenseRepository(private val db: AppDatabase) {
             if (transactions.isNotEmpty()) transactionDao.insertAll(transactions)
             if (budgets.isNotEmpty()) budgetDao.insertAll(budgets)
             if (rules.isNotEmpty()) autoRuleDao.insertAll(rules)
+            if (loans.isNotEmpty()) loanDao.insertAll(loans)
         }
     }
 }

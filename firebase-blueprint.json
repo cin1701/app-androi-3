@@ -90,6 +90,40 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "localId", "keyword", "categoryLocalId", "priority", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Personal loan, bank installment, or quick-loan wallet tracking with monthly fee and due-date reminders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localId": { "type": "integer" },
+        "direction": { "type": "string", "enum": ["BORROW", "LEND"] },
+        "sourceType": { "type": "string", "enum": ["PERSON", "BANK", "QUICK_LOAN_WALLET"] },
+        "counterpartyName": { "type": "string" },
+        "title": { "type": "string" },
+        "principalAmount": { "type": "integer" },
+        "monthlyFee": { "type": "integer" },
+        "totalInstallments": { "type": "integer" },
+        "paidInstallments": { "type": "integer" },
+        "paidAmount": { "type": "integer" },
+        "monthlyDueDay": { "type": "integer" },
+        "startDateMillis": { "type": "integer" },
+        "nextDueDateMillis": { "type": "integer" },
+        "walletLocalId": { "type": "integer" },
+        "reminderEnabled": { "type": "boolean" },
+        "reminderDaysBefore": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "localId", "direction", "sourceType", "counterpartyName", "title",
+        "principalAmount", "monthlyFee", "totalInstallments", "paidInstallments",
+        "paidAmount", "monthlyDueDay", "startDateMillis", "nextDueDateMillis",
+        "reminderEnabled", "reminderDaysBefore", "status", "note", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -112,6 +146,10 @@
     "/users/{userId}/autoRules/{ruleId}": {
       "schema": { "$ref": "#/entities/AutoRule" },
       "description": "User-owned keyword categorization rules."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "User-owned lending, borrowing, and installment tracking records."
     }
   }
 }

@@ -81,6 +81,28 @@ service cloud.firestore {
              data.priority is int && data.priority >= 0;
     }
 
+    function isValidLoan(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.localId is int && data.localId >= 0 &&
+             data.direction is string && data.direction in ['BORROW', 'LEND'] &&
+             data.sourceType is string && data.sourceType in ['PERSON', 'BANK', 'QUICK_LOAN_WALLET'] &&
+             data.counterpartyName is string && data.counterpartyName.size() >= 1 && data.counterpartyName.size() <= 100 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.principalAmount is int && data.principalAmount > 0 &&
+             data.monthlyFee is int && data.monthlyFee >= 0 &&
+             data.totalInstallments is int && data.totalInstallments >= 1 && data.totalInstallments <= 600 &&
+             data.paidInstallments is int && data.paidInstallments >= 0 && data.paidInstallments <= 600 &&
+             data.paidAmount is int && data.paidAmount >= 0 &&
+             data.monthlyDueDay is int && data.monthlyDueDay >= 1 && data.monthlyDueDay <= 31 &&
+             data.startDateMillis is int && data.startDateMillis >= 0 &&
+             data.nextDueDateMillis is int && data.nextDueDateMillis >= 0 &&
+             (!('walletLocalId' in data) || (data.walletLocalId is int && data.walletLocalId >= 0)) &&
+             data.reminderEnabled is bool &&
+             data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 30 &&
+             data.status is string && data.status in ['ACTIVE', 'COMPLETED'] &&
+             data.note is string && data.note.size() <= 500;
+    }
+
     match /users/{userId}/wallets/{walletId} {
       allow get: if isOwner(userId) && isValidId(walletId);
       allow list: if isOwner(userId);
@@ -179,6 +201,26 @@ service cloud.firestore {
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['keyword', 'categoryLocalId', 'priority', 'updatedAt']);
       allow delete: if isOwner(userId) && isValidId(ruleId);
+    }
+
+    match /users/{userId}/loans/{loanId} {
+      allow get: if isOwner(userId) && isValidId(loanId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(loanId) &&
+                       incoming().keys().hasAll(['userId', 'localId', 'direction', 'sourceType', 'counterpartyName', 'title', 'principalAmount', 'monthlyFee', 'totalInstallments', 'paidInstallments', 'paidAmount', 'monthlyDueDay', 'startDateMillis', 'nextDueDateMillis', 'reminderEnabled', 'reminderDaysBefore', 'status', 'note', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'localId', 'direction', 'sourceType', 'counterpartyName', 'title', 'principalAmount', 'monthlyFee', 'totalInstallments', 'paidInstallments', 'paidAmount', 'monthlyDueDay', 'startDateMillis', 'nextDueDateMillis', 'walletLocalId', 'reminderEnabled', 'reminderDaysBefore', 'status', 'note', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidLoan(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(loanId) &&
+                       isValidLoan(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['direction', 'sourceType', 'counterpartyName', 'title', 'principalAmount', 'monthlyFee', 'totalInstallments', 'paidInstallments', 'paidAmount', 'monthlyDueDay', 'startDateMillis', 'nextDueDateMillis', 'walletLocalId', 'reminderEnabled', 'reminderDaysBefore', 'status', 'note', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(loanId);
     }
   }
 }

@@ -7,6 +7,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.WalletEntity
 import com.google.firebase.Firebase
@@ -233,6 +234,46 @@ class FirestoreSyncRepository(
         }
     }
 
+    suspend fun upsertLoan(loan: LoanEntity): Result<Unit> {
+        val docId = "l_${loan.id}"
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/loans/$docId"
+        return try {
+            val uid = requireUserId()
+            require(loan.principalAmount > 0L) { "Số tiền gốc phải lớn hơn 0" }
+            val ref = userRoot(uid).collection("loans").document(docId)
+            docPath = ref.path
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                ref.update(loan.toFirestoreUpdateMap()).await()
+            } else {
+                ref.set(loan.toFirestoreCreateMap(uid)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteLoan(localId: Long): Result<Unit> {
+        val docId = "l_$localId"
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/loans/$docId"
+        return try {
+            val uid = requireUserId()
+            val ref = userRoot(uid).collection("loans").document(docId)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun bidirectionalSync(localDb: AppDatabase): Result<Int> {
         var currentPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -260,18 +301,24 @@ class FirestoreSyncRepository(
             val remoteRules = root.collection("autoRules").get().await()
                 .toObjects(RemoteAutoRule::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
+            currentPath = "users/$uid/loans"
+            val remoteLoans = root.collection("loans").get().await()
+                .toObjects(RemoteLoan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+
             // 2. Merge missing remote items into Room
             val localWallets = localDb.walletDao().getAllWalletsOnce()
             val localCats = localDb.categoryDao().getAllCategoriesOnce()
             val localTxs = localDb.transactionDao().getAllTransactionsOnce()
             val localBudgets = localDb.budgetDao().getAllBudgetsOnce()
             val localRules = localDb.autoRuleDao().getAllRulesOnce()
+            val localLoans = localDb.loanDao().getAllLoansOnce()
 
             val localWalletIds = localWallets.map { it.id }.toSet()
             val localCatIds = localCats.map { it.id }.toSet()
             val localTxIds = localTxs.map { it.id }.toSet()
             val localBudgetIds = localBudgets.map { it.id }.toSet()
             val localRuleIds = localRules.map { it.id }.toSet()
+            val localLoanIds = localLoans.map { it.id }.toSet()
 
             localDb.withTransaction {
                 val newWallets = remoteWallets.filter { it.localId > 0L && it.localId !in localWalletIds }.map { it.toEntity() }
@@ -288,6 +335,9 @@ class FirestoreSyncRepository(
 
                 val newRules = remoteRules.filter { it.localId > 0L && it.localId !in localRuleIds }.map { it.toEntity() }
                 if (newRules.isNotEmpty()) localDb.autoRuleDao().insertAll(newRules)
+
+                val newLoans = remoteLoans.filter { it.localId > 0L && it.localId !in localLoanIds }.map { it.toEntity() }
+                if (newLoans.isNotEmpty()) localDb.loanDao().insertAll(newLoans)
             }
 
             // 3. Push local items missing on Firestore
@@ -297,6 +347,7 @@ class FirestoreSyncRepository(
             val remoteTxIds = remoteTxs.map { it.localId }.toSet()
             val remoteBudgetIds = remoteBudgets.map { it.localId }.toSet()
             val remoteRuleIds = remoteRules.map { it.localId }.toSet()
+            val remoteLoanIds = remoteLoans.map { it.localId }.toSet()
 
             localWallets.filter { it.id !in remoteWalletIds }.forEach {
                 if (upsertWallet(it).isSuccess) uploadedCount++
@@ -312,6 +363,9 @@ class FirestoreSyncRepository(
             }
             localRules.filter { it.id !in remoteRuleIds }.forEach {
                 if (upsertAutoRule(it).isSuccess) uploadedCount++
+            }
+            localLoans.filter { it.id !in remoteLoanIds }.forEach {
+                if (upsertLoan(it).isSuccess) uploadedCount++
             }
 
             Result.success(uploadedCount)

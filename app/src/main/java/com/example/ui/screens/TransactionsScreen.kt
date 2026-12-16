@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -41,9 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.entity.LoanEntity
 import com.example.data.local.entity.TransactionSource
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
@@ -53,6 +57,7 @@ import com.example.ui.components.glassContainerColor
 import com.example.ui.theme.ExpenseCoral
 import com.example.ui.theme.IncomeGreen
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.WarningAmber
 import com.example.ui.viewmodel.MainUiState
 import com.example.util.Formatters
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -64,6 +69,14 @@ fun TransactionsScreen(
     onShiftMonth: (Int) -> Unit,
     onEditTransaction: (TransactionWithDetails) -> Unit,
     onDeleteTransaction: (Long) -> Unit,
+    showLoansSection: Boolean,
+    onSelectLoansSection: (Boolean) -> Unit,
+    onSaveLoan: (LoanEntity, Boolean) -> Unit,
+    onRecordLoanPayment: (Long, Long, Boolean, Long?, Boolean) -> Unit,
+    onToggleLoanReminder: (Long, Boolean) -> Unit,
+    onDeleteLoan: (Long) -> Unit,
+    showAddLoanSheetExternal: Boolean,
+    onDismissAddLoanSheetExternal: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var searchQuery by remember { mutableStateOf("") }
@@ -105,11 +118,93 @@ fun TransactionsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
+        // Segmented Sub-Tab Switcher: Sổ giao dịch vs Vay & Trả góp
+        GlassSurface(
+            cornerRadius = 18.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val txSelected = !showLoansSection
+                val loansSelected = showLoansSection
+                val dueCount = uiState.dueSoonLoans.size
+                val loanLabel = if (dueCount > 0) "Vay & Trả góp ($dueCount hạn)" else "Vay & Trả góp"
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (txSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                        )
+                        .clickable { onSelectLoansSection(false) }
+                        .padding(vertical = 10.dp)
+                        .testTag("subtab_transactions"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Sổ giao dịch",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (txSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (txSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (loansSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                        )
+                        .clickable { onSelectLoansSection(true) }
+                        .padding(vertical = 10.dp)
+                        .testTag("subtab_loans"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = loanLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (loansSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            loansSelected -> MaterialTheme.colorScheme.onPrimary
+                            dueCount > 0 -> WarningAmber
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (showLoansSection) {
+            LoansScreen(
+                uiState = uiState,
+                onSaveLoan = onSaveLoan,
+                onRecordPayment = onRecordLoanPayment,
+                onToggleReminder = onToggleLoanReminder,
+                onDeleteLoan = onDeleteLoan,
+                showAddSheetExternal = showAddLoanSheetExternal,
+                onDismissAddSheetExternal = onDismissAddLoanSheetExternal,
+                modifier = Modifier.fillMaxSize()
+            )
+            return@Column
+        }
+
         // Month switcher & Search
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             GlassSurface(

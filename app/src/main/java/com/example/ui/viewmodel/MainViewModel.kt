@@ -10,6 +10,9 @@ import com.example.data.local.entity.AutoRuleEntity
 import com.example.data.local.entity.BudgetEntity
 import com.example.data.local.entity.CategoryEntity
 import com.example.data.local.entity.CategoryType
+import com.example.data.local.entity.LoanDirection
+import com.example.data.local.entity.LoanEntity
+import com.example.data.local.entity.LoanStatus
 import com.example.data.local.entity.NotificationLogEntity
 import com.example.data.local.entity.TransactionEntity
 import com.example.data.local.entity.TransactionSource
@@ -17,6 +20,8 @@ import com.example.data.local.entity.TransactionStatus
 import com.example.data.local.entity.TransactionType
 import com.example.data.local.entity.TransactionWithDetails
 import com.example.data.local.entity.WalletEntity
+import com.example.data.local.entity.monthlyInstallmentAmount
+import com.example.data.local.entity.remainingAmount
 import com.example.data.preferences.AppPreferences
 import com.example.data.remote.DriveBackupMetadata
 import com.example.data.remote.FirestoreSyncRepository
@@ -119,7 +124,12 @@ data class MainUiState(
     val driveLastBackupSize: Long = 0L,
     val autoDriveSyncEnabled: Boolean = false,
     val localLastModifiedAt: Long = 0L,
-    val driveRestorePreview: DriveBackupMetadata? = null
+    val driveRestorePreview: DriveBackupMetadata? = null,
+    val loans: List<LoanEntity> = emptyList(),
+    val dueSoonLoans: List<LoanEntity> = emptyList(),
+    val totalBorrowedRemaining: Long = 0L,
+    val totalLentRemaining: Long = 0L,
+    val totalMonthlyInstallmentDue: Long = 0L
 )
 
 class MainViewModel(
@@ -128,7 +138,8 @@ class MainViewModel(
     private val widgetUpdater: () -> Unit,
     private val firestoreRepo: FirestoreSyncRepository?,
     private val currentUserId: String?,
-    private val driveRepo: GoogleDriveBackupRepository = GoogleDriveBackupRepository()
+    private val driveRepo: GoogleDriveBackupRepository = GoogleDriveBackupRepository(),
+    private val onRefreshLoanReminders: (Long?) -> Unit = {}
 ) : ViewModel() {
     private val repo = ExpenseRepository(db)
     private val aiRepo = AiFinanceRepository()
@@ -219,9 +230,10 @@ class MainViewModel(
         repo.autoRules,
         repo.notificationLogs,
         prefs.hideBalances,
-        selectedMonthYear
-    ) { rules, logs, hide, month ->
-        SecondaryDataTuple(rules, logs, hide, month)
+        selectedMonthYear,
+        repo.loans
+    ) { rules, logs, hide, month, loans ->
+        SecondaryDataTuple(rules, logs, hide, month, loans)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -339,6 +351,21 @@ class MainViewModel(
             ai.insightState
         }
 
+        val activeLoans = secondary.loans.filter { it.status == LoanStatus.ACTIVE.name }
+        val totalBorrowedRemaining = activeLoans
+            .filter { it.direction == LoanDirection.BORROW.name }
+            .sumOf { it.remainingAmount() }
+        val totalLentRemaining = activeLoans
+            .filter { it.direction == LoanDirection.LEND.name }
+            .sumOf { it.remainingAmount() }
+        val totalMonthlyInstallmentDue = activeLoans
+            .filter { it.direction == LoanDirection.BORROW.name }
+            .sumOf { it.monthlyInstallmentAmount() }
+        val nowMillis = System.currentTimeMillis()
+        val dueSoonLoans = activeLoans
+            .filter { it.reminderEnabled && Formatters.daysUntilDue(it.nextDueDateMillis, nowMillis) <= it.reminderDaysBefore }
+            .sortedBy { it.nextDueDateMillis }
+
         MainUiState(
             activeWallets = base.activeWallets,
             allWallets = base.allWallets,
@@ -368,7 +395,12 @@ class MainViewModel(
             driveLastBackupSize = drive.lastBackupSize,
             autoDriveSyncEnabled = drive.autoSyncEnabled,
             localLastModifiedAt = drive.localLastModifiedAt,
-            driveRestorePreview = restorePreview
+            driveRestorePreview = restorePreview,
+            loans = secondary.loans,
+            dueSoonLoans = dueSoonLoans,
+            totalBorrowedRemaining = totalBorrowedRemaining,
+            totalLentRemaining = totalLentRemaining,
+            totalMonthlyInstallmentDue = totalMonthlyInstallmentDue
         )
     }.stateIn(
         scope = viewModelScope,
@@ -759,6 +791,91 @@ class MainViewModel(
         }
     }
 
+    fun saveLoan(loan: LoanEntity, createInitialWalletTx: Boolean) {
+        viewModelScope.launch {
+            try {
+                val (savedLoan, createdTx) = repo.saveLoan(loan, createInitialWalletTx)
+                prefs.markLocalModified()
+                snackbarMessage.value = if (loan.id == 0L) {
+                    "Đã thêm khoản ${if (savedLoan.direction == LoanDirection.BORROW.name) "vay / trả góp" else "cho vay"}"
+                } else {
+                    "Đã cập nhật khoản vay"
+                }
+                firestoreRepo?.upsertLoan(savedLoan)
+                if (createdTx != null) {
+                    firestoreRepo?.upsertTransaction(createdTx)
+                    syncWalletsById(createdTx.walletId)
+                }
+                onRefreshLoanReminders(if (savedLoan.reminderEnabled) savedLoan.id else null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snackbarMessage.value = e.localizedMessage ?: "Không thể lưu khoản vay"
+            }
+        }
+    }
+
+    fun recordLoanPayment(
+        loanId: Long,
+        paymentAmount: Long,
+        markInstallmentPaid: Boolean,
+        walletId: Long?,
+        createWalletTx: Boolean
+    ) {
+        viewModelScope.launch {
+            try {
+                val result = repo.recordLoanPayment(
+                    loanId = loanId,
+                    paymentAmount = paymentAmount,
+                    markInstallmentPaid = markInstallmentPaid,
+                    walletId = walletId,
+                    createWalletTx = createWalletTx
+                ) ?: return@launch
+                val (updatedLoan, createdTx) = result
+                prefs.markLocalModified()
+                snackbarMessage.value = if (updatedLoan.status == LoanStatus.COMPLETED.name) {
+                    "Đã tất toán xong \"${updatedLoan.title}\"!"
+                } else {
+                    "Đã ghi nhận thanh toán ${Formatters.formatVnd(paymentAmount)}"
+                }
+                firestoreRepo?.upsertLoan(updatedLoan)
+                if (createdTx != null) {
+                    firestoreRepo?.upsertTransaction(createdTx)
+                    syncWalletsById(createdTx.walletId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snackbarMessage.value = e.localizedMessage ?: "Không thể ghi nhận thanh toán"
+            }
+        }
+    }
+
+    fun toggleLoanReminder(loanId: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = repo.toggleLoanReminder(loanId, enabled) ?: return@launch
+            prefs.markLocalModified()
+            firestoreRepo?.upsertLoan(updated)
+            snackbarMessage.value = if (enabled) {
+                "Đã bật nhắc nhở đến hạn cho \"${updated.title}\""
+            } else {
+                "Đã tắt nhắc nhở cho \"${updated.title}\""
+            }
+            if (enabled) {
+                onRefreshLoanReminders(updated.id)
+            }
+        }
+    }
+
+    fun deleteLoan(loanId: Long) {
+        viewModelScope.launch {
+            repo.deleteLoan(loanId)
+            prefs.markLocalModified()
+            firestoreRepo?.deleteLoan(loanId)
+            snackbarMessage.value = "Đã xóa khoản vay"
+        }
+    }
+
     fun clearNotificationLogs() {
         viewModelScope.launch {
             repo.clearNotificationLogs()
@@ -1024,7 +1141,8 @@ class MainViewModel(
         val rules: List<AutoRuleEntity>,
         val logs: List<NotificationLogEntity>,
         val hideBalances: Boolean,
-        val selectedMonthYear: String
+        val selectedMonthYear: String,
+        val loans: List<LoanEntity>
     )
 
     private data class AiTuple(
