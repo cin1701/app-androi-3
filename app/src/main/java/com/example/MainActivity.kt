@@ -128,12 +128,15 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.io.File
@@ -202,8 +205,16 @@ class MainActivity : ComponentActivity() {
             SoThuChiTheme(themeMode = themeMode) {
                 var skippedSignIn by remember { mutableStateOf(appPrefs.isSignInSkipped()) }
 
-                val authUser by Firebase.auth.authStateFlow()
-                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                val firebaseAuth = remember(app) {
+                    if (FirebaseApp.getApps(app).isNotEmpty()) {
+                        runCatching { Firebase.auth }.getOrNull()
+                    } else null
+                }
+                val authUserFlow = remember(firebaseAuth) {
+                    firebaseAuth?.authStateFlow() ?: flowOf<FirebaseUser?>(null)
+                }
+                val authUser by authUserFlow
+                    .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
                 val currentUser = authUser
 
                 if (currentUser == null && !skippedSignIn) {

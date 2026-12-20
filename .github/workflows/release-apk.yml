@@ -10,8 +10,17 @@ on:
       - published
   workflow_dispatch:
     inputs:
+      bump_type:
+        description: 'Loại tăng số phiên bản tự động (khi bỏ trống Tag)'
+        required: false
+        type: choice
+        default: 'patch'
+        options:
+          - patch
+          - minor
+          - major
       release_tag:
-        description: 'Tag phiên bản để tạo/đính kèm vào GitHub Releases (VD: v1.0.0). Bỏ trống nếu chỉ muốn build file APK.'
+        description: 'Tag phiên bản tùy chọn (VD: v1.2.0). Bỏ trống để tự động tăng từ bản mới nhất.'
         required: false
         default: ''
 
@@ -30,6 +39,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -106,35 +118,136 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Resolve Release Tag
+      - name: Resolve & Auto-Increment Release Version
         id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_BUMP: ${{ github.event.inputs.bump_type }}
+          REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.release_tag }}"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG=""
+          git fetch --tags --force >/dev/null 2>&1 || true
+
+          EXPLICIT_TAG=""
+          if [ "$EVENT_NAME" = "release" ]; then
+            EXPLICIT_TAG="$RELEASE_EVENT_TAG"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            EXPLICIT_TAG="$INPUT_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            EXPLICIT_TAG="$REF_NAME"
           fi
-          TAG=$(printf '%s' "$TAG" | xargs)
-          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
-          DISPLAY_VER="${TAG:-${GITHUB_REF_NAME:-dev}}"
-          echo "artifact_ver=${DISPLAY_VER//\//-}" >> "$GITHUB_OUTPUT"
+          EXPLICIT_TAG=$(printf '%s' "$EXPLICIT_TAG" | xargs)
+
+          BUMP_TYPE="${INPUT_BUMP:-patch}"
+          GIT_TAGS=$(git tag --list 2>/dev/null || true)
+          GH_TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName' 2>/dev/null || true)
+
+          ALL_TAGS_FILE=$(mktemp)
+          printf '%s\n%s\n' "$GIT_TAGS" "$GH_TAGS" > "$ALL_TAGS_FILE"
+
+          VERSION_OUT=$(EXPLICIT_TAG="$EXPLICIT_TAG" BUMP_TYPE="$BUMP_TYPE" RUN_NUMBER="$RUN_NUMBER" ALL_TAGS_FILE="$ALL_TAGS_FILE" python3 - <<'PY'
+          import os, re
+
+          explicit = os.environ.get("EXPLICIT_TAG", "").strip()
+          bump = os.environ.get("BUMP_TYPE", "patch").strip().lower()
+          run_number = int(os.environ.get("RUN_NUMBER", "1") or "1")
+          tags_file = os.environ["ALL_TAGS_FILE"]
+
+          with open(tags_file, "r", encoding="utf-8") as f:
+              raw_tags = {line.strip() for line in f if line.strip()}
+
+          semver_re = re.compile(r"^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$")
+
+          def parse_ver(tag):
+              m = semver_re.match(tag)
+              if not m:
+                  return None
+              major = int(m.group(1))
+              minor = int(m.group(2) or 0)
+              patch = int(m.group(3) or 0)
+              return (major, minor, patch)
+
+          if explicit:
+              release_tag = explicit
+              parsed = parse_ver(explicit)
+              if parsed:
+                  major, minor, patch = parsed
+                  version_name = explicit.lstrip("v")
+                  version_code = max(1, major * 10000 + minor * 100 + patch)
+              else:
+                  version_name = explicit.lstrip("v") or f"1.0.{run_number}"
+                  version_code = max(1, run_number)
+          else:
+              versions = [parse_ver(t) for t in raw_tags]
+              versions = [v for v in versions if v is not None]
+              if not versions:
+                  major, minor, patch = 1, 0, 0
+              else:
+                  major, minor, patch = max(versions)
+                  if bump == "major":
+                      major, minor, patch = major + 1, 0, 0
+                  elif bump == "minor":
+                      major, minor, patch = major, minor + 1, 0
+                  else:
+                      major, minor, patch = major, minor, patch + 1
+
+              candidate = f"v{major}.{minor}.{patch}"
+              while candidate in raw_tags or f"{major}.{minor}.{patch}" in raw_tags:
+                  patch += 1
+                  candidate = f"v{major}.{minor}.{patch}"
+
+              release_tag = candidate
+              version_name = f"{major}.{minor}.{patch}"
+              version_code = max(1, major * 10000 + minor * 100 + patch)
+
+          print(f"release_tag={release_tag}")
+          print(f"artifact_ver={release_tag.replace('/', '-')}")
+          print(f"version_name={version_name}")
+          print(f"version_code={version_code}")
+          PY
+          )
+          rm -f "$ALL_TAGS_FILE"
+
+          echo "$VERSION_OUT" >> "$GITHUB_OUTPUT"
+          VNAME=$(echo "$VERSION_OUT" | grep '^version_name=' | cut -d= -f2-)
+          VCODE=$(echo "$VERSION_OUT" | grep '^version_code=' | cut -d= -f2-)
+          RTAG=$(echo "$VERSION_OUT" | grep '^release_tag=' | cut -d= -f2-)
+
+          echo "APP_VERSION_NAME=$VNAME" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=$VCODE" >> "$GITHUB_ENV"
+          echo "Resolved release version: tag=$RTAG versionName=$VNAME versionCode=$VCODE"
 
       - name: Prepare Environment & Signing Key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
 
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env
+          fi
+
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              TRIMMED_GS=$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')
+              if [[ "$TRIMMED_GS" == \{* ]]; then
+                printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              else
+                printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\n\r\t ' | base64 -d > app/google-services.json
+              fi
+              echo "Restored app/google-services.json from GitHub Secret."
+            else
+              echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. APK will compile, but Firebase/Google Sign-In requires adding google-services.json or the GOOGLE_SERVICES_JSON secret."
+            fi
           fi
 
           if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
@@ -218,6 +331,7 @@ jobs:
             echo "| Thông tin | Giá trị |"
             echo "| --- | --- |"
             echo "| Tệp APK | \`${APK_NAME}\` |"
+            echo "| Phiên bản | \`${APP_VERSION_NAME:-1.0}\` (code \`${APP_VERSION_CODE:-1}\`) |"
             echo "| Kích thước | \`${APK_SIZE}\` |"
             echo "| SHA-256 | \`${APK_SHA}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
